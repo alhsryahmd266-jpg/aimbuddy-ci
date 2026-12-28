@@ -81,6 +81,26 @@ tap_re() {
 }
 overlay_frame() { adb shell dumpsys window windows > "$OUT/_windows.txt" 2>/dev/null; python3 "$OUT/frame.py" "$PKG" "$OUT/_windows.txt"; }
 
+panel_coupling() {
+  local FRAME L T R B MIDY RIGHTX LEFTX
+  FRAME=$(overlay_frame)
+  if [ -z "$FRAME" ]; then say "coupling: no panel on screen"; return 1; fi
+  set -- $FRAME; L=$1; T=$2; R=$3; B=$4
+  MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
+  say "coupling: panel frame=[$FRAME] switch=$RIGHTX,$MIDY menu=$LEFTX,$MIDY"
+  shot 11-coupling-a
+  adb shell input tap "$RIGHTX" "$MIDY"; shot 11-coupling-b
+  sleep 3
+  adb shell input tap "$RIGHTX" "$MIDY"; shot 11-coupling-c
+  sleep 3
+  adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+  adb shell input tap 538 265; sleep 2
+  shot 11-coupling-drawer
+  say "coupling: four frames captured (panel before, immediately after the tap, after the second tap, drawer on the Aim assist tab)"
+  adb shell input keyevent 4; sleep 2
+  return 0
+}
+
 enable_assist() {
   local FRAME L T R B MIDY RIGHTX
   FRAME=$(overlay_frame)
@@ -257,7 +277,9 @@ start_aim() {
   say "overlay windows: $(adb shell dumpsys window windows 2>/dev/null | grep -c 'APPLICATION_OVERLAY' | tr -d '\r')"
   adb shell dumpsys window windows 2>/dev/null | grep -iE 'APPLICATION_OVERLAY' | head -8 | tee -a "$LOG"
   say "logcat:"; adb shell logcat -d -t 400 2>/dev/null | grep -iE 'aimbuddy|inject|su:|root|touch' | tail -30 | tee -a "$LOG"
+  panel_coupling || say "coupling check skipped"
   enable_assist || say "assist switch not tapped"
+  shot 12-assist-final
   say "panel state after the assist tap: $(overlay_frame)"
   return 0
 }
@@ -293,6 +315,12 @@ if [ -f "$OUT/real.mp4" ]; then
   shot p-C-after
 fi
 
+say "--- health at the end of the run"
+say "app pid: $(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
+say "fatal/ANR count: $(adb shell logcat -d 2>/dev/null | grep -cE 'FATAL EXCEPTION|ANR in com\.aimbuddy|Force finishing')"
+adb shell logcat -d 2>/dev/null | grep -E 'FATAL EXCEPTION|ANR in com\.aimbuddy|Force finishing|Process com\.aimbuddy.*died' | tail -20 | tee -a "$LOG"
+say "app logcat (last 40 aim lines):"
+adb shell logcat -d 2>/dev/null | grep -iE 'aimbuddy|inject|swipe|touch' | tail -40 | tee -a "$LOG"
 adb shell settings put system pointer_location 0
 adb shell settings put system user_rotation 0
 shot 07-end
