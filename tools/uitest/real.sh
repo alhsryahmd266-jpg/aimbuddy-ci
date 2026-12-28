@@ -163,7 +163,7 @@ test_touch() {
   say "text after Test touch access ($tag):"; texts "05b-test-touch-$tag" | tee -a "$LOG"
   say "su.log after the test ($tag): $(timeout 20 adb shell 'cat /data/local/tmp/su.log 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
   say "avc denials ($tag): $(adb shell 'dmesg 2>/dev/null | grep -i "avc:" | tail -6' | tr -d '\r' | tr '\n' ' ')"
-  if texts "05b-test-touch-$tag" | grep -qi 'No route was available'; then
+  if texts "05b-test-touch-$tag" | grep -qiE 'No route was available|not available|Not running|has to be running'; then
     say "verdict ($tag): NO ROUTE"
     return 1
   fi
@@ -230,30 +230,25 @@ shizuku_probe() {
   shot 13-shizuku-home
   dump 13-shizuku-home
   say "shizuku screen:"; texts 13-shizuku-home | tee -a "$LOG"
-  say "shizuku data dir: $(adb shell 'ls -la /sdcard/Android/data/moe.shizuku.privileged.api/ 2>&1' | tr -d '\r' | tr '\n' ' ')"
-  if adb shell test -f /sdcard/Android/data/moe.shizuku.privileged.api/start.sh; then
-    adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh > "$OUT/13-shizuku-start.txt" 2>&1
-    say "shizuku start output: $(tr -d '\r' < "$OUT/13-shizuku-start.txt" | tr '\n' ' ' | cut -c1-400)"
-  else
-    say "no start.sh in the shizuku data dir"
-  fi
-  sleep 6
-  say "shizuku process: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
-  say "shizuku screen after the start attempt:"; dump 13b-shizuku-after; texts 13b-shizuku-after | tee -a "$LOG"
+  say "shizuku internal files: $(adb shell 'ls -la /data/data/moe.shizuku.privileged.api/files/ 2>&1' | tr -d '\r' | tr '\n' ' ')"
+  # we are root from adb: start Shizuku's own server with its own starter, no app root needed
+  for f in /data/data/moe.shizuku.privileged.api/files/start.sh /data/user/0/moe.shizuku.privileged.api/files/start.sh; do
+    if adb shell test -f "$f"; then
+      say "starting shizuku with $f"
+      adb shell "sh $f" > "$OUT/13-shizuku-start.txt" 2>&1
+      say "start output: $(tr -d '\r' < "$OUT/13-shizuku-start.txt" | tr '\n' ' ' | cut -c1-400)"
+      break
+    fi
+  done
+  sleep 10
+  say "shizuku process after the starter: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
+  # the app's Shizuku screen also offers "Start (for rooted devices)" - the button sits at
+  # 238,1166 in the dump of this screen; tap it as well in case the starter did not take
+  adb shell input tap 238 1166; sleep 10
+  say "shizuku process after the Start button: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
+  dump 13b-shizuku-after
+  say "shizuku screen after the start attempts:"; texts 13b-shizuku-after | tee -a "$LOG"
   shot 13b-shizuku-after
-}
-
-collect_app_logs() { # $1 tag
-  say "app logs ($1):"
-  adb shell logcat -d 2>/dev/null | grep -iE 'swipe|inject|motion|aimbuddy' | tail -150 > "$OUT/app-$1.log"
-  say "  logcat lines kept: $(wc -l < "$OUT/app-$1.log" 2>/dev/null || echo 0)"
-  say "  files dir: $(adb shell "ls -la /sdcard/Android/data/$PKG/files/ 2>&1" | tr -d '\r' | tr '\n' ' ')"
-  for f in $(adb shell "ls /sdcard/Android/data/$PKG/files/* 2>/dev/null" | tr -d '\r'); do
-    adb pull "$f" "$OUT/" 2>&1 | tail -1 | tee -a "$LOG"
-  done
-  for f in $(adb shell "ls /sdcard/Android/data/$PKG/*.log 2>/dev/null" | tr -d '\r'); do
-    adb pull "$f" "$OUT/" 2>&1 | tail -1 | tee -a "$LOG"
-  done
 }
 
 play_clip() { # $1 remote path, $2 label
