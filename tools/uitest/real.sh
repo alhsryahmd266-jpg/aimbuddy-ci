@@ -132,12 +132,18 @@ play_clip() { # $1 remote path, $2 label
 
 record() { # $1 seconds, $2 out name
   adb shell rm -f /sdcard/rec.mp4 >/dev/null 2>&1
+  adb shell "rm -f /sdcard/ge-$2.txt" >/dev/null 2>&1
+  # raw input events too: if the app injects through uinput or sendevent the touch shows up here
+  # with exact coordinates, which beats reading the pointer overlay out of the pixels.
+  adb shell "nohup getevent -lt > /sdcard/ge-$2.txt 2>&1 &" >/dev/null 2>&1 || true
   adb shell screenrecord --time-limit "$1" --bit-rate 8000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
   local p=$!
   sleep $(( $1 + 3 ))
   wait $p 2>/dev/null || true
+  adb shell "pkill -f 'getevent -lt'" >/dev/null 2>&1 || true
   adb pull /sdcard/rec.mp4 "$OUT/$2.mp4" 2>&1 | tail -1 | tee -a "$LOG"
-  say "recording $2: $(stat -c%s "$OUT/$2.mp4" 2>/dev/null || echo 0) bytes"
+  adb pull "/sdcard/ge-$2.txt" "$OUT/ge-$2.txt" 2>&1 | tail -1 | tee -a "$LOG"
+  say "recording $2: $(stat -c%s "$OUT/$2.mp4" 2>/dev/null || echo 0) bytes, input events $2: $(wc -l < "$OUT/ge-$2.txt" 2>/dev/null || echo 0) lines"
 }
 
 start_aim || say "aim did not start"
