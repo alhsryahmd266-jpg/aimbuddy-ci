@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Real-swipe rig v3.
-# A userdebug API 30 emulator at his phone's geometry (1080x2340, 440 dpi), root from adb and
-# SELinux permissive so the app's root touch route can actually inject, then clip phases:
-#   A  synthetic clip, portrait, exact ground truth (aim-rig-clip-1)
-#   B  real gameplay clip, landscape (how the game actually runs on his phone)
-#   C  real gameplay clip, portrait (letterboxed band)
-# Measurement is the system pointer overlay recorded by screenrecord.
+# Real-swipe rig v4.
+# A userdebug API 30 emulator at his phone's geometry (1080x2340, 440 dpi). The app's aim
+# only swipes when it has a touch route (Shizuku or root), so this run gets one:
+#   1. ask the app itself first ("Test touch access") on the stock image, whose su is AOSP su
+#      and only takes a uid/gid - a build with an AOSP su fallback can work as it is;
+#   2. only if the app still says "No route was available", turn dm-verity off, remount and
+#      install a Magisk-shaped su (a setuid copy of sh, so "su -c cmd" works), then ask again.
+# Then the clip phases: A synthetic portrait (exact ground truth), B real clip landscape,
+# C real clip portrait. Measurement is the pointer overlay in the recording plus the raw
+# input events from getevent.
 set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
@@ -75,94 +78,7 @@ tap_re() {
   if [ -n "$xy" ]; then adb shell input tap $xy; say "tapped $label at $xy"; sleep 2; return 0; fi
   say "not on screen: $label"; return 1
 }
-
-adb start-server >/dev/null 2>&1 || true
-adb root >/dev/null 2>&1 || true
-adb wait-for-device
-sleep 3
-say "build type: $(adb shell getprop ro.build.type | tr -d '\r')  sdk: $(adb shell getprop ro.build.version.sdk | tr -d '\r')  model: $(adb shell getprop ro.product.model | tr -d '\r')"
-say "geometry: $(adb shell wm size | tr -d '\r')  $(adb shell wm density | tr -d '\r')"
-say "adb identity: $(adb shell id | tr -d '\r')"
-say "su on the image: $(adb shell 'ls -l /system/xbin/su /system/bin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"
-say "selinux before: $(adb shell getenforce | tr -d '\r')"
-adb shell setenforce 0 >/dev/null 2>&1 || true
-say "selinux after setenforce 0: $(adb shell getenforce | tr -d '\r')"
-say "su -c id from shell before the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-# The image ships AOSP su, which only takes a uid/gid: "su -c cmd" answers
-# "invalid uid/gid '-c'", and the app's own root probe then says "Root: Not available".
-# A Magisk phone's su takes -c, which is what the app is written for. So give this image a
-# su that behaves the same: a setuid copy of sh (sh -c cmd == su -c cmd). /system is behind
-# dm-verity on API 30, so turn verification off, reboot, and remount before writing.
-say "verity: $(adb shell 'avbctl disable-verification' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-adb disable-verity 2>&1 | tr -d '\r' | tee -a "$LOG" || true
-adb reboot >/dev/null 2>&1 || true
-sleep 10
-adb wait-for-device
-t=0
-while [ "$t" -lt 180 ]; do
-  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
-  sleep 3; t=$((t + 3))
-done
-say "boot_completed after the verity reboot: $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
-adb root >/dev/null 2>&1 || true
-sleep 5
-adb wait-for-device
-adb shell setenforce 0 >/dev/null 2>&1 || true
-say "remount: $(adb remount 2>&1 | tr -d '\r' | tr '\n' ' ')"
-say "system rw: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1; touch /system/xbin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-adb shell 'rm -f /system/xbin/.rwtest 2>/dev/null' >/dev/null 2>&1 || true
-adb shell 'cp /system/bin/sh /system/xbin/su.new 2>/dev/null; chown root:shell /system/xbin/su.new 2>/dev/null; chmod 4755 /system/xbin/su.new 2>/dev/null; cp -f /system/xbin/su /system/xbin/su.aosp 2>/dev/null; mv -f /system/xbin/su.new /system/xbin/su 2>/dev/null; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
-say "su -c id from shell after the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-# if the write path did not work, bind-mount the same shim over the stock su instead
-if adb shell 'su -c id' 2>&1 | grep -q 'invalid uid'; then
-  say "write path did not take, trying a bind mount"
-  adb shell 'cp /system/bin/sh /data/local/tmp/su; chown root:shell /data/local/tmp/su; chmod 4755 /data/local/tmp/su; mount --bind /data/local/tmp/su /system/xbin/su 2>&1; mount -o remount,bind,suid /system/xbin/su 2>&1; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
-  say "su -c id after the bind mount: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-fi
-adb shell settings put system pointer_location 1
-
-adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
-PKG=$(unzip -p "$APK" resources.arsc 2>/dev/null | strings -e l | grep -m1 -o 'com\.aimbuddy[a-z0-9._]*' || true)
-say "package: $PKG"
-say "app-uid su test: $(adb shell "run-as $PKG su -c id" 2>&1 | tr -d '\r' | tr '\n' ' ')"
-adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
-adb shell am start -W -n "$PKG/com.aimbuddy.MainActivity" 2>&1 | tail -3 | tee -a "$LOG"
-sleep 6
-tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
-tap_re '^Done$' 'Done (leave the Models screen)' || say "no Done button"
-sleep 3
-tap_re '^(Got it|OK|Close)$' 'about dialog' || say "no about dialog"
-sleep 2
-shot 04-main-screen
-dump 04-main-screen
-say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
-
-tap_re 'Touch access' 'touch access row' || say "no Touch access row found"
-sleep 3
-shot 05-touch-access
-dump 05-touch-access
-say "text nodes on the Touch access screen:"; texts 05-touch-access | tee -a "$LOG"
-
-say "--- the app's own touch-access test"
-tap_re '^Test touch access$' 'Test touch access' || say "no Test button"
-sleep 6
-shot 05b-test-touch
-dump 05b-test-touch
-say "text after Test touch access:"; texts 05b-test-touch | tee -a "$LOG"
-say "logcat around the test:"; adb shell logcat -d -t 300 2>/dev/null | grep -iE 'aimbuddy|su |root|inject|shizuku' | tail -25 | tee -a "$LOG"
-tap_re '^Root$' 'route: Root' || say "no Root option"
-sleep 4
-shot 06-route-Root
-dump 06-route-Root
-say "text nodes after choosing Root:"; texts 06-route-Root | tee -a "$LOG"
-adb shell input keyevent 4; sleep 2
-dump 07-main-again
-say "text nodes back on the main screen:"; texts 07-main-again | tee -a "$LOG"
-
-overlay_frame() {
-  adb shell dumpsys window windows > "$OUT/_windows.txt" 2>/dev/null
-  python3 "$OUT/frame.py" "$PKG" "$OUT/_windows.txt"
-}
+overlay_frame() { adb shell dumpsys window windows > "$OUT/_windows.txt" 2>/dev/null; python3 "$OUT/frame.py" "$PKG" "$OUT/_windows.txt"; }
 
 enable_assist() {
   local FRAME L T R B MIDY RIGHTX
@@ -176,26 +92,69 @@ enable_assist() {
   return 0
 }
 
-start_aim() {
-  adb shell am start -n "$PKG/com.aimbuddy.MainActivity" >/dev/null 2>&1; sleep 4
-  tap_re '^Done$' 'Done' || true
-  tap_re '^(Got it|OK|Close)$' 'about' || true
+open_app() {
+  adb shell am start -n "$PKG/com.aimbuddy.MainActivity" >/dev/null 2>&1; sleep 5
+  tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
+  tap_re '^Done$' 'Done (leave the Models screen)' || true
+  sleep 2
+  tap_re '^(Got it|OK|Close)$' 'about dialog' || true
+  sleep 2
+}
+
+goto_touch_access() {
+  open_app
   dump _last
-  say "screen before Start:"; texts _last | tee -a "$LOG"
-  tap_re '^(Start|ابدأ)$' 'Start' || { say "NO START BUTTON"; return 1; }
-  sleep 5
-  tap_re '^(Allow|Grant|OK|موافق|السماح|تفعيل|Start now|Grant access|السماح بالوصول)$' 'grant dialog' || say "no grant dialog"
+  say "main screen:"; texts _last | tee -a "$LOG"
+  tap_re 'Touch access' 'touch access row' || { say "no Touch access row"; return 1; }
+  sleep 3
+  dump _last
+  say "touch access screen:"; texts _last | tee -a "$LOG"
+}
+
+# tap the app's own Test button and print its verdict; returns 0 when the app says it has a route
+test_touch() {
+  local tag="$1"
+  tap_re '^Test touch access$' "Test touch access ($tag)" || { say "no Test button ($tag)"; return 1; }
   sleep 6
-  shot 09-running
-  dump 09-running
-  say "after Start:"; texts 09-running | tee -a "$LOG"
-  say "touch access row: $(texts 09-running | grep -i 'touch access' | tr '\n' ' ')"
-  say "overlay windows: $(adb shell dumpsys window windows 2>/dev/null | grep -c 'APPLICATION_OVERLAY' | tr -d '\r')"
-  adb shell dumpsys window windows 2>/dev/null | grep -iE 'APPLICATION_OVERLAY|aimbuddy' | head -12 | tee -a "$LOG"
-  say "logcat:"; adb shell logcat -d -t 400 2>/dev/null | grep -iE 'aimbuddy|inject|su:|root' | tail -30 | tee -a "$LOG"
-  enable_assist || say "assist switch not tapped"
-  say "panel state after the assist tap: $(overlay_frame)"
+  shot "05b-test-touch-$tag"
+  dump "05b-test-touch-$tag"
+  say "text after Test touch access ($tag):"; texts "05b-test-touch-$tag" | tee -a "$LOG"
+  if texts "05b-test-touch-$tag" | grep -qi 'No route was available'; then
+    say "verdict ($tag): NO ROUTE"
+    return 1
+  fi
+  say "verdict ($tag): the app reports a touch route"
   return 0
+}
+
+shim_root() {
+  say "--- installing a Magisk-shaped su (setuid sh) so 'su -c cmd' works"
+  say "verity: $(adb shell 'avbctl disable-verification' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  adb disable-verity 2>&1 | tr -d '\r' | tee -a "$LOG" || true
+  adb reboot >/dev/null 2>&1 || true
+  sleep 12
+  adb wait-for-device
+  local t=0
+  while [ "$t" -lt 240 ]; do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+    sleep 3; t=$((t + 3))
+  done
+  adb root >/dev/null 2>&1 || true
+  sleep 6
+  adb wait-for-device
+  adb shell setenforce 0 >/dev/null 2>&1 || true
+  adb shell settings put system pointer_location 1 >/dev/null 2>&1 || true
+  say "boot_completed: $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')  selinux: $(adb shell getenforce 2>/dev/null | tr -d '\r')"
+  say "remount: $(adb remount 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "system rw: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1; touch /system/xbin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  adb shell 'rm -f /system/xbin/.rwtest 2>/dev/null' >/dev/null 2>&1 || true
+  adb shell 'cp /system/bin/sh /system/xbin/su.new 2>/dev/null; chown root:shell /system/xbin/su.new 2>/dev/null; chmod 4755 /system/xbin/su.new 2>/dev/null; cp -f /system/xbin/su /system/xbin/su.aosp 2>/dev/null; mv -f /system/xbin/su.new /system/xbin/su 2>/dev/null; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
+  say "su -c id after the write path: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  if adb shell 'su -c id' 2>&1 | grep -q 'invalid uid'; then
+    say "write path did not take, trying a bind mount"
+    adb shell 'cp /system/bin/sh /data/local/tmp/su; chown root:shell /data/local/tmp/su; chmod 4755 /data/local/tmp/su; mount --bind /data/local/tmp/su /system/xbin/su 2>&1; mount -o remount,bind,suid /system/xbin/su 2>&1; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
+    say "su -c id after the bind mount: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  fi
 }
 
 play_clip() { # $1 remote path, $2 label
@@ -206,7 +165,7 @@ play_clip() { # $1 remote path, $2 label
   shot "p-$2-a"; sleep 1; shot "p-$2-b"
   if cmp -s "$OUT/p-$2-a.png" "$OUT/p-$2-b.png"; then
     say "player looks paused on $2, tapping the middle of the video"
-    adb shell input tap 540 1170 >/dev/null 2>&1; sleep 1
+    adb shell input tap 270 585 >/dev/null 2>&1; sleep 1
     shot "p-$2-c"; sleep 1; shot "p-$2-d"
     cmp -s "$OUT/p-$2-c.png" "$OUT/p-$2-d.png" && say "STILL PAUSED on $2" || say "playing after the tap on $2"
   else
@@ -217,8 +176,6 @@ play_clip() { # $1 remote path, $2 label
 record() { # $1 seconds, $2 out name
   adb shell rm -f /sdcard/rec.mp4 >/dev/null 2>&1
   adb shell "rm -f /sdcard/ge-$2.txt" >/dev/null 2>&1
-  # raw input events too: if the app injects through uinput or sendevent the touch shows up here
-  # with exact coordinates, which beats reading the pointer overlay out of the pixels.
   adb shell "nohup getevent -lt > /sdcard/ge-$2.txt 2>&1 &" >/dev/null 2>&1 || true
   adb shell screenrecord --time-limit "$1" --size 540x1170 --bit-rate 4000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
   local p=$!
@@ -230,9 +187,76 @@ record() { # $1 seconds, $2 out name
   say "recording $2: $(stat -c%s "$OUT/$2.mp4" 2>/dev/null || echo 0) bytes, input events $2: $(wc -l < "$OUT/ge-$2.txt" 2>/dev/null || echo 0) lines"
 }
 
+adb start-server >/dev/null 2>&1 || true
+adb root >/dev/null 2>&1 || true
+adb wait-for-device
+sleep 3
+say "build type: $(adb shell getprop ro.build.type | tr -d '\r')  sdk: $(adb shell getprop ro.build.version.sdk | tr -d '\r')  model: $(adb shell getprop ro.product.model | tr -d '\r')"
+say "geometry: $(adb shell wm size | tr -d '\r')  $(adb shell wm density | tr -d '\r')"
+say "adb identity: $(adb shell id | tr -d '\r')"
+say "su on the image: $(adb shell 'ls -l /system/xbin/su /system/bin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"
+say "selinux before: $(adb shell getenforce | tr -d '\r')"
+adb shell setenforce 0 >/dev/null 2>&1 || true
+say "selinux after setenforce 0: $(adb shell getenforce | tr -d '\r')"
+say "su -c id on the stock image: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+say "su 0 id on the stock image: $(adb shell 'su 0 id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+adb shell settings put system pointer_location 1
+
+adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
+PKG=$(unzip -p "$APK" resources.arsc 2>/dev/null | strings -e l | grep -m1 -o 'com\.aimbuddy[a-z0-9._]*' || true)
+say "package: $PKG"
+say "versionCode: $(adb shell dumpsys package "$PKG" 2>/dev/null | grep -m1 versionCode | tr -d '\r')"
+say "app-uid su test: $(adb shell "run-as $PKG su -c id" 2>&1 | tr -d '\r' | tr '\n' ' ')"
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/com.aimbuddy.MainActivity" 2>&1 | tail -3 | tee -a "$LOG"
+sleep 6
+tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
+tap_re '^Done$' 'Done (leave the Models screen)' || say "no Done button"
+sleep 3
+tap_re '^(Got it|OK|Close)$' 'about dialog' || say "no about dialog"
+sleep 2
+shot 04-main-screen
+dump 04-main-screen
+say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
+
+goto_touch_access || say "could not open Touch access"
+if test_touch stock; then
+  say "the stock image's su is enough for this build"
+else
+  shim_root
+  goto_touch_access || say "could not reopen Touch access after the shim"
+  test_touch shim || say "still no route after the shim"
+fi
+
+tap_re '^Root$' 'route: Root' || say "no Root option"
+sleep 4
+shot 06-route-Root
+dump 06-route-Root
+say "text nodes after choosing Root:"; texts 06-route-Root | tee -a "$LOG"
+adb shell input keyevent 4; sleep 2
+
+start_aim() {
+  open_app
+  dump _last
+  say "screen before Start:"; texts _last | tee -a "$LOG"
+  tap_re '^(Start|ابدأ)$' 'Start' || { say "NO START BUTTON"; return 1; }
+  sleep 5
+  tap_re '^(Allow|Grant|OK|موافق|السماح|تفعيل|Start now|Grant access|السماح بالوصول)$' 'grant dialog' || say "no grant dialog"
+  sleep 6
+  shot 09-running
+  dump 09-running
+  say "after Start:"; texts 09-running | tee -a "$LOG"
+  say "touch access row: $(texts 09-running | grep -i 'touch access' | tr '\n' ' ')"
+  say "overlay windows: $(adb shell dumpsys window windows 2>/dev/null | grep -c 'APPLICATION_OVERLAY' | tr -d '\r')"
+  adb shell dumpsys window windows 2>/dev/null | grep -iE 'APPLICATION_OVERLAY' | head -8 | tee -a "$LOG"
+  say "logcat:"; adb shell logcat -d -t 400 2>/dev/null | grep -iE 'aimbuddy|inject|su:|root|touch' | tail -30 | tee -a "$LOG"
+  enable_assist || say "assist switch not tapped"
+  say "panel state after the assist tap: $(overlay_frame)"
+  return 0
+}
+
 start_aim || say "aim did not start"
 
-# --- phase A: synthetic clip, portrait, exact ground truth
 say "=== phase A: synthetic clip, portrait"
 adb push "${UITEST_CLIP_FILE:-$OUT/clip.mp4}" /sdcard/Movies/clip.mp4 2>&1 | tail -1 | tee -a "$LOG"
 play_clip /sdcard/Movies/clip.mp4 A
@@ -240,7 +264,6 @@ shot p-A-before
 record 27 recA
 shot p-A-after
 
-# --- phase B: real gameplay clip, landscape
 if [ -f "$OUT/real.mp4" ]; then
   say "=== phase B: real clip, landscape"
   adb push "$OUT/real.mp4" /sdcard/Movies/real.mp4 2>&1 | tail -1 | tee -a "$LOG"
@@ -254,7 +277,6 @@ if [ -f "$OUT/real.mp4" ]; then
   shot p-B-before
   record 13 recB
   shot p-B-after
-  # --- phase C: same clip, portrait
   say "=== phase C: real clip, portrait"
   adb shell settings put system user_rotation 0
   sleep 4
