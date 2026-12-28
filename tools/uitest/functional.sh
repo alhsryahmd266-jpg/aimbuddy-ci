@@ -169,8 +169,39 @@ adb logcat -c >/dev/null 2>&1 || true
 adb logcat -v time > "$OUT/logcat.txt" 2>&1 &
 LOGPID=$!
 trap 'kill "$LOGPID" 2>/dev/null || true' EXIT
-adb shell am start -W -n "$COMP" 2>&1 | tail -3 | tee -a "$LOG"
-sleep 8
+# --- cold start: launch to a drawn panel, and does a tap land while it settles
+COLD_T0=$(date +%s%3N)
+adb shell am start -W -n "$COMP" > "$OUT/01-launch.txt" 2>&1
+COLD_T1=$(date +%s%3N)
+say "cold start: am start reported back after $((COLD_T1 - COLD_T0)) ms"
+sed 's/\r//' "$OUT/01-launch.txt" | grep -E 'TotalTime|WaitTime|Status' | sed 's/^/  /' | tee -a "$LOG"
+PANEL_AT=""
+i=0
+while [ "$i" -lt 150 ]; do
+  adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
+  if [ -n "$(overlay_frame)" ]; then PANEL_AT=$(( $(date +%s%3N) - COLD_T0 )); break; fi
+  sleep 0.2; i=$((i + 1))
+done
+if [ -n "$PANEL_AT" ]; then
+  say "cold start: the panel window is drawn ${PANEL_AT} ms after launch"
+else
+  say "cold start: no panel window appeared within ~30 s of launch"
+fi
+shot 01a-panel-first
+# tap the panel's menu side straight away: does the tap land while the app settles
+COLD_TAP_AT=$(( $(date +%s%3N) - COLD_T0 ))
+adb shell input tap 130 253
+sleep 1
+shot 01b-tap-during-startup
+say "cold start: tapped the panel at ${COLD_TAP_AT} ms after launch; screenshot 01b-tap-during-startup.png"
+# put it back the way we found it
+adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
+COLD_CLOSE=$(btn_center blue)
+if [ -n "$COLD_CLOSE" ]; then adb shell input tap $COLD_CLOSE; say "cold start: drawer was open, closed it at $COLD_CLOSE"; sleep 2; else adb shell input tap 130 253; sleep 2; fi
+shot 01c-after-cold-tap
+adb logcat -d 2>/dev/null | grep -iE 'ANR in|not responding|Input dispatching timed out' | tail -10 > "$OUT/01d-anr.txt"
+say "cold start: ANR lines: $(wc -l < "$OUT/01d-anr.txt")"
+sleep 4
 tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
 snap 01-ready
 LAUNCHER=$(cat "$OUT/01-ready-activity.txt")
