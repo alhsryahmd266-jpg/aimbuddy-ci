@@ -1,0 +1,134 @@
+name: functional
+
+# Functional check on the AimBuddy QA APK: does start/stop change the real state, and does the
+# settings drawer work - toggles flip, sliders move, Close closes. Evidence is a screenshot plus
+# the device's own state at each step: the process, its threads, its services, the MediaProjection.
+#
+# This repo holds only the CI. The app source stays in its private repo; the APK is taken from a
+# release asset in the aim-models repo, where the AimBuddy builds are published, one tag per build.
+# Nothing here builds the app, so nothing here needs the source.
+#
+# UI only: with no game on screen there is nothing to aim at. This proves the controls, the
+# consent wall and that the app stays up, not the aiming.
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: 'APK URL to test (blank: newest release in aim-models that carries an APK)'
+        required: false
+      release_tag:
+        description: 'release tag to take the APK from, e.g. aimbuddy-ar2black22-0.3.5-beta.5 (blank: newest with an APK)'
+        required: false
+      release_repo:
+        description: 'repo that publishes the releases (blank: <owner>/aim-models)'
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/functional.yml'
+      - 'tools/uitest/**'
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the QA APK from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_URL: ${{ inputs.apk_url }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_REPO: ${{ inputs.release_repo }}
+          DEFAULT_REPO: ${{ github.repository_owner }}/aim-models
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/uitest
+          URL="${INPUT_URL:-}"
+          if [ -z "$URL" ]; then
+            REL_REPO="${INPUT_REPO:-$DEFAULT_REPO}"
+            TAG="${INPUT_TAG:-}"
+            # The .apk asset out of a release, preferring one that names x86, since the emulator
+            # is x86_64. With no tag, the newest release that carries an APK at all.
+            if [ -n "$TAG" ]; then
+              URL=$(gh api "repos/${REL_REPO}/releases/tags/${TAG}" --jq \
+                '(.assets | map(select(.name | test("\\.apk$")))) as $a | (($a | map(select(.name | test("x86"; "i")))) + $a)[0].browser_download_url // empty')
+            else
+              URL=$(gh api "repos/${REL_REPO}/releases?per_page=50" --jq \
+                '[ .[] | select(any(.assets[]?; .name | test("\\.apk$"))) ][0] | (.assets | map(select(.name | test("\\.apk$")))) as $a | (($a | map(select(.name | test("x86"; "i")))) + $a)[0].browser_download_url // empty')
+            fi
+            if [ -z "$URL" ]; then
+              echo "::error::no release with an .apk asset found in ${REL_REPO}${TAG:+ at tag ${TAG}}. Publish the build, or pass apk_url."
+              gh api "repos/${REL_REPO}/releases?per_page=10" --jq '.[] | "\(.tag_name): \([.assets[].name] | join(", "))"' || true
+              exit 1
+            fi
+          fi
+          echo "APK URL: $URL"
+          curl -fL --retry 3 -o /tmp/uitest/app.apk "$URL"
+          ls -lh /tmp/uitest/app.apk
+
+      - name: Fetch Shizuku
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL=$(gh api "repos/RikkaApps/Shizuku/releases/latest" --jq '[.assets[] | select(.name | test("\\.apk$"))][0].browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            echo "::error::no Shizuku .apk on the latest release of RikkaApps/Shizuku"
+            exit 1
+          fi
+          echo "Shizuku: $URL"
+          curl -fL --retry 3 -o /tmp/uitest/shizuku.apk "$URL"
+          ls -lh /tmp/uitest/shizuku.apk
+
+      - name: Check the APK carries x86_64 code
+        run: |
+          set -euo pipefail
+          ABIS=$(unzip -l /tmp/uitest/app.apk | awk 'NF>=4 {print $4}' | grep -oE '^lib/[^/]+/' | sort -u | tr '\n' ' ')
+          echo "APK ABIs: ${ABIS:-none}"
+          case " $ABIS " in
+            *" lib/x86_64/ "*) echo "x86_64 code present" ;;
+            *)
+              echo "::error::this APK has no x86_64 code (found: ${ABIS:-none}). The emulator is x86_64, so it cannot install on it. The build side has to publish an x86_64 QA artifact; nothing in this workflow can fix that."
+              exit 1
+              ;;
+          esac
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTION+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm && echo "kvm readable and writable"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+          df -h / | tail -1
+
+      - name: Install, launch, consent, and drive the panel
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
+          script: bash tools/uitest/functional.sh
+
+      - name: Upload the screenshots and the dumps
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: functional-out
+          path: /tmp/uitest/
+          if-no-files-found: warn
