@@ -243,6 +243,19 @@ shizuku_probe() {
   shot 13b-shizuku-after
 }
 
+collect_app_logs() { # $1 tag
+  say "app logs ($1):"
+  adb shell logcat -d 2>/dev/null | grep -iE 'swipe|inject|motion|aimbuddy' | tail -150 > "$OUT/app-$1.log"
+  say "  logcat lines kept: $(wc -l < "$OUT/app-$1.log" 2>/dev/null || echo 0)"
+  say "  files dir: $(adb shell "ls -la /sdcard/Android/data/$PKG/files/ 2>&1" | tr -d '\r' | tr '\n' ' ')"
+  for f in $(adb shell "ls /sdcard/Android/data/$PKG/files/* 2>/dev/null" | tr -d '\r'); do
+    adb pull "$f" "$OUT/" 2>&1 | tail -1 | tee -a "$LOG"
+  done
+  for f in $(adb shell "ls /sdcard/Android/data/$PKG/*.log 2>/dev/null" | tr -d '\r'); do
+    adb pull "$f" "$OUT/" 2>&1 | tail -1 | tee -a "$LOG"
+  done
+}
+
 play_clip() { # $1 remote path, $2 label
   adb shell am force-stop com.android.gallery3d >/dev/null 2>&1 || true
   adb shell am start -a android.intent.action.VIEW -d "file://$1" -t video/mp4 >/dev/null 2>&1
@@ -315,15 +328,15 @@ if test_touch stock; then
 else
   shim_root
   goto_touch_access || say "could not reopen Touch access after the shim"
-  if ! test_touch shim; then
-    say "still no route after the shim; the app never exec'd su (su.log is empty), so try its other route"
-    shizuku_probe
-    goto_touch_access || say "could not reopen Touch access for the shizuku route"
-    tap_re '^Shizuku$' 'route: Shizuku' || say "no Shizuku option"
-    sleep 3
-    test_touch shizuku || say "no route through shizuku either"
-    tap_re '^(Allow|Allow all the time|OK|Grant)$' 'shizuku grant dialog' || say "no shizuku grant dialog"
-  fi
+  say "stock image has no route for this build; going to Shizuku (the route his phone uses)"
+  shizuku_probe
+  goto_touch_access || say "could not reopen Touch access for the shizuku route"
+  tap_re '^Shizuku$' 'route: Shizuku' || say "no Shizuku option"
+  sleep 3
+  test_touch shizuku || say "no route through shizuku either"
+  tap_re '^(Allow|Allow all the time|OK|Grant|Always allow)$' 'shizuku grant dialog' || say "no shizuku grant dialog"
+  sleep 3
+  test_touch shizuku2 || say "no route through shizuku after the grant"
 fi
 
 tap_re '^Root$' 'route: Root' || say "no Root option"
@@ -362,6 +375,7 @@ adb push "${UITEST_CLIP_FILE:-$OUT/clip.mp4}" /sdcard/Movies/clip.mp4 2>&1 | tai
 play_clip /sdcard/Movies/clip.mp4 A
 shot p-A-before
 record 27 recA
+collect_app_logs A
 shot p-A-after
 
 if [ -f "$OUT/real.mp4" ]; then
@@ -376,6 +390,7 @@ if [ -f "$OUT/real.mp4" ]; then
   play_clip /sdcard/Movies/real.mp4 B
   shot p-B-before
   record 13 recB
+  collect_app_logs B
   shot p-B-after
   say "=== phase C: real clip, portrait"
   adb shell settings put system user_rotation 0
@@ -383,6 +398,7 @@ if [ -f "$OUT/real.mp4" ]; then
   start_aim || say "aim did not start in portrait"
   play_clip /sdcard/Movies/real.mp4 C
   record 13 recC
+  collect_app_logs C
   shot p-C-after
 fi
 

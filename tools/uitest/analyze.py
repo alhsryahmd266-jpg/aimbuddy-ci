@@ -291,6 +291,22 @@ def main():
                         'settled_at_clip_t': settled,
                         'latency_s': round(settled - t0, 3) if settled is not None else None})
 
+    # lock time: from the first frame the app drew a detection box to the first injection
+    first_red = next((f for f in frames if f.get('red_px', 0) > 200), None)
+    first_inj = inj[0] if inj else None
+    lock = None
+    if first_red and first_inj:
+        lock = round(first_inj['clip_t'] - first_red['clip_t'], 3)
+
+    # how far one injection moves the point from the one before it
+    moves = []
+    for a, b in zip(inj, inj[1:]):
+        if b['i'] - a['i'] > 6:
+            continue
+        dx = (b['touch_n'][0] - a['touch_n'][0]) * cw
+        dy = (b['touch_n'][1] - a['touch_n'][1]) * ch
+        moves.append(round((dx * dx + dy * dy) ** 0.5, 1))
+
     window = [f for f in frames if gt_at(f['clip_t'])]
     # the app's own drawing: a red box round a detection, a blue box round the track
     det = [f for f in frames if f.get('red_px', 0) > 200]
@@ -306,6 +322,12 @@ def main():
         'injections': len(inj),
         'gt_frames_in_recording': len(window),
         'injection_rate': round(len(inj) / len(window), 3) if window else None,
+        'lock': {'first_detection_clip_t': first_red['clip_t'] if first_red else None,
+                 'first_injection_clip_t': first_inj['clip_t'] if first_inj else None,
+                 'lock_time_s': lock},
+        'movement': {'n': len(moves),
+                     'median_px': round(float(np.median(moves)), 1) if moves else None,
+                     'max_px': max(moves) if moves else None},
         'hold': hold,
         'handoff': handoff,
         'landing': {
@@ -321,7 +343,7 @@ def main():
         json.dump(res, f)
     print(json.dumps({k: res[k] for k in ('recording', 'app_drawing', 'clip', 'frames_with_touch',
                                           'injections', 'gt_frames_in_recording', 'injection_rate',
-                                          'hold', 'handoff')}, indent=1)[:2800])
+                                          'lock', 'movement', 'hold', 'handoff')}, indent=1)[:3000])
     print('landing:', json.dumps({k: v for k, v in res['landing'].items() if k != 'per_frame'}))
 
 
