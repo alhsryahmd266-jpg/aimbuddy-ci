@@ -206,7 +206,17 @@ shim_root() {
     adb shell "cp -f /data/local/tmp/su $dst 2>/dev/null; chown root:shell $dst 2>/dev/null; chmod 4755 $dst 2>/dev/null" >/dev/null 2>&1 || true
   done
   say "su paths now: $(adb shell 'ls -l /system/bin/su /system/xbin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"
+  # an app has to be able to write the log for it to mean anything, and the app runs as
+  # its own uid, so make the log world-writable before the app's probe runs
+  adb shell 'chmod 777 /data/local/tmp; : > /data/local/tmp/su.log; chmod 666 /data/local/tmp/su.log' >/dev/null 2>&1 || true
   say "su -v: $(timeout 20 adb shell 'su -v' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  # the app calls ProcessBuilder("su","-c","id") as its own uid; check that an app uid can
+  # exec the binary at all, and whether the setuid bit survives the overlay
+  say "su stat: $(adb shell 'stat -c "%A %U %G %n" /system/bin/su /system/xbin/su' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "mounts: $(adb shell 'mount | grep -E " /system | /data | /data/local/tmp " ' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "exec as an app uid: $(timeout 20 adb shell 'su 10167 /system/bin/su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "avc exec denials: $(adb shell 'dmesg 2>/dev/null | grep -iE "avc:.*(execute|execmod|su_exec)" | tail -10' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "avc untrusted_app: $(adb shell 'dmesg 2>/dev/null | grep -i "untrusted_app" | tail -10' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   say "su -c id after the shim: $(timeout 20 adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   say "su 0 id after the shim: $(timeout 20 adb shell 'su 0 id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
 }
