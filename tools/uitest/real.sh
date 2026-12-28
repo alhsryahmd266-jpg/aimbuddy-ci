@@ -319,27 +319,33 @@ dump 04-main-screen
 say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
 
 goto_touch_access || say "could not open Touch access"
+ROUTE_OK=0
 if test_touch stock; then
   say "the stock image's su is enough for this build"
+  tap_re '^Root$' 'route: Root' || say "no Root option"
+  ROUTE_OK=1
 else
-  shim_root
-  goto_touch_access || say "could not reopen Touch access after the shim"
   say "stock image has no route for this build; going to Shizuku (the route his phone uses)"
   shizuku_probe
   goto_touch_access || say "could not reopen Touch access for the shizuku route"
   tap_re '^Shizuku$' 'route: Shizuku' || say "no Shizuku option"
   sleep 3
-  test_touch shizuku || say "no route through shizuku either"
-  tap_re '^(Allow|Allow all the time|OK|Grant|Always allow)$' 'shizuku grant dialog' || say "no shizuku grant dialog"
-  sleep 3
-  test_touch shizuku2 || say "no route through shizuku after the grant"
+  if test_touch shizuku; then
+    ROUTE_OK=1
+  else
+    tap_re '^(Allow|Allow all the time|OK|Grant|Always allow)$' 'shizuku grant dialog' || say "no shizuku grant dialog"
+    sleep 3
+    if test_touch shizuku2; then ROUTE_OK=1; fi
+  fi
+  # leave the app on the Shizuku route, never switch it back to Root
+  tap_re '^Shizuku$' 'route: Shizuku (final)' || true
+  sleep 2
 fi
-
-tap_re '^Root$' 'route: Root' || say "no Root option"
-sleep 4
-shot 06-route-Root
-dump 06-route-Root
-say "text nodes after choosing Root:"; texts 06-route-Root | tee -a "$LOG"
+say "route available: $ROUTE_OK"
+sleep 2
+shot 06-route-final
+dump 06-route-final
+say "text nodes after the route was chosen:"; texts 06-route-final | tee -a "$LOG"
 adb shell input keyevent 4; sleep 2
 
 start_aim() {
