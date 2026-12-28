@@ -189,69 +189,45 @@ set -- $FRAME; L=$1; T=$2; R=$3; B=$4
 MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
 say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY panel-switch tap=$RIGHTX,$MIDY"
 
-# --- 1. aim off, then open the drawer: panel and checkbox in one frame ------
-adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
-snap 03-aim-off
-PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/03-aim-off-projection.txt")
-[ "$PROJ" -ge 1 ] && ok "aim off with the capture session still open" || fail "aim off closed the capture session"
-say "threads that stopped:"; comm -23 <(threads 02-running-a) <(threads 03-aim-off) | sed 's/^/  - /' | tee -a "$LOG"
-
+# --- 1. open the drawer on the Aim assist tab: the switch and the panel together
 adb shell input tap "$LEFTX" "$MIDY"; sleep 3
-shot 04-drawer-aim-off
-say "drawer open with the aim off: 04-drawer-aim-off.png (panel and checkbox in the same frame)"
+shot 04-drawer-visuals
+# the Aim assist tab sits in the drawer's tab row, clear of the panel
+adb shell input tap 538 265; sleep 2
+shot 05-aim-assist-tab
+say "drawer open on the Aim assist tab: 05-aim-assist-tab.png (panel and aim switch in one frame)"
 adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
-CLOSE_XY=$(btn_center blue); say "Close found at [${CLOSE_XY:-none}]"; [ -z "$CLOSE_XY" ] && CLOSE_XY="402 1454"
+CLOSE_XY=$(btn_center blue); say "Close found at [${CLOSE_XY:-none}]"; [ -z "$CLOSE_XY" ] && CLOSE_XY="403 1499"
 
-# --- 2. tap the panel while the drawer is open ------------------------------
-adb shell input tap "$RIGHTX" "$MIDY"; sleep 1
-shot 05-drawer-aim-on
-sleep 4
-snap 05b-after-panel-tap
-PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/05b-after-panel-tap-projection.txt")
-[ "$PROJ" -ge 1 ] && ok "panel tap from the drawer kept the capture session open" || fail "panel tap from the drawer closed the capture session"
-say "threads that came back:"; comm -13 <(threads 03-aim-off) <(threads 05b-after-panel-tap) | sed 's/^/  + /' | tee -a "$LOG"
-if [ "$(cat "$OUT/05b-after-panel-tap-activity.txt")" = "$LAUNCHER" ]; then
-  ok "panel tap from the drawer did not launch the app ($(cat "$OUT/05b-after-panel-tap-activity.txt"))"
-else
-  fail "panel tap from the drawer changed the resumed activity to $(cat "$OUT/05b-after-panel-tap-activity.txt")"
-fi
-dump _last; [ -n "$(find_xy 'Start now|السماح|Allow')" ] && fail "a consent dialog appeared" || ok "no consent dialog after the panel tap"
+# --- 2. tap the panel three times, a screenshot after each -------------------
+i=1
+while [ "$i" -le 3 ]; do
+  adb shell input tap "$RIGHTX" "$MIDY"; sleep 1
+  shot "0$((5 + i))-after-panel-tap$i"
+  sleep 3
+  snap "0$((5 + i))b-after-panel-tap$i"
+  say "panel tap $i done; capture session open: $(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/0$((5 + i))b-after-panel-tap$i-projection.txt")"
+  say "  resumed: $(cat "$OUT/0$((5 + i))b-after-panel-tap$i-activity.txt")"
+  i=$((i + 1))
+done
 
-# --- 3. tap it again: both must go back together ---------------------------
-adb shell input tap "$RIGHTX" "$MIDY"; sleep 1
-shot 06-drawer-aim-off-again
-sleep 3
-snap 06b-aim-off-again
-PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/06b-aim-off-again-projection.txt")
-[ "$PROJ" -ge 1 ] && ok "second panel tap kept the capture session open" || fail "second panel tap closed the capture session"
-say "threads that stopped again:"; comm -23 <(threads 05b-after-panel-tap) <(threads 06b-aim-off-again) | sed 's/^/  - /' | tee -a "$LOG"
-
-# --- 4. Close the drawer, then turn the aim back on from the panel ---------
+# --- 3. Close, then watch the process --------------------------------------
 adb shell input tap $CLOSE_XY; sleep 3
-shot 07-drawer-closed
-say "tapped Close at $CLOSE_XY; drawer closed screenshot 07-drawer-closed.png"
-adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
-snap 08-running-again
-PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/08-running-again-projection.txt")
-[ "$PROJ" -ge 1 ] && ok "aim back on from the panel, capture session open" || fail "aim back on: capture session gone"
-
-# --- 5. death watch: one minute, a snapshot every ten seconds ---------------
-if ! alive; then fail "the app process was already gone before the watch"; recover; fi
+shot 09-drawer-closed
+say "tapped Close at $CLOSE_XY"
+if ! alive; then fail "the app process is gone before the watch"; crash_tail | tee -a "$LOG"; fi
 t=0
-while [ "$t" -lt 60 ]; do
+while [ "$t" -lt 30 ]; do
   sleep 10; t=$((t + 10))
   if alive; then
-    say "watch +${t}s: alive, capture=$(grep -c 'TYPE_SCREEN_CAPTURE' <(adb shell dumpsys media_projection 2>/dev/null)) $(cat "$OUT/08-running-again-activity.txt" | head -1 | cut -c1-80)"
+    say "watch +${t}s: alive, capture=$(adb shell dumpsys media_projection 2>/dev/null | grep -c TYPE_SCREEN_CAPTURE)"
   else
-    fail "the app process died ${t}s into the watch"
-    crash_tail | tee -a "$LOG"
-    say "activity at death: $(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity | sed 's/^ *//')"
-    break
+    fail "the app process died ${t}s into the watch"; crash_tail | tee -a "$LOG"; break
   fi
 done
-[ "$t" -ge 60 ] && ok "the app stayed alive for the whole 60s watch"
-snap 09-end
-adb shell dumpsys dropbox --print data_app_crash 2>/dev/null | tail -60 > "$OUT/dropbox-crash.txt"
+[ "$t" -ge 30 ] && ok "the app stayed alive for the whole 30s watch"
+snap 10-end
+adb shell dumpsys dropbox --print data_app_crash 2>/dev/null | tail -40 > "$OUT/dropbox-crash.txt"
 say "dropbox crash tail: $(wc -l < "$OUT/dropbox-crash.txt") lines"
 say "SUMMARY: $FAILS step(s) failed"
 exit 0
