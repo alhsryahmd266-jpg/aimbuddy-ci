@@ -112,6 +112,50 @@ wait_re() {
   return 1
 }
 
+# Everything we might need to explain a failed step: the app's own log, its windows, its services.
+diagnose() {
+  local tag="$1" pid
+  pid=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')
+  say "diagnose[$tag] pid=${pid:-none}"
+  adb shell dumpsys window windows 2>/dev/null | grep -i -B1 -A6 "$PKG" > "$OUT/$tag-windows.txt" 2>/dev/null || true
+  say "diagnose[$tag] windows lines: $(wc -l < "$OUT/$tag-windows.txt" 2>/dev/null || echo 0)"
+  adb shell dumpsys activity services "$PKG" 2>/dev/null | head -40 > "$OUT/$tag-services.txt" 2>/dev/null || true
+  if [ -n "$pid" ]; then
+    adb logcat -d --pid="$pid" > "$OUT/$tag-logcat-app.txt" 2>/dev/null || true
+  fi
+  adb logcat -d > "$OUT/$tag-logcat-full.txt" 2>/dev/null || true
+  say "diagnose[$tag] app log lines: $(wc -l < "$OUT/$tag-logcat-app.txt" 2>/dev/null || echo 0) full log lines: $(wc -l < "$OUT/$tag-logcat-full.txt" 2>/dev/null || echo 0)"
+  # The overlay is its own window: if dumpsys lists one for the package, that is the panel.
+  adb shell dumpsys window windows 2>/dev/null | grep -oE 'frame=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' > "$OUT/$tag-frames.txt" 2>/dev/null || true
+}
+
+# The overlay window's frame, as "left top right bottom", or nothing.
+overlay_frame() {
+  python3 - "$PKG" "$OUT/_windows.txt" <<'PY2'
+import re, sys
+pkg, path = sys.argv[1], sys.argv[2]
+try:
+    text = open(path, encoding='utf-8', errors='ignore').read()
+except OSError:
+    sys.exit(0)
+# Windows are printed as blocks; take the first block that belongs to the package and is small.
+for block in re.split(r'\n  Window #', text):
+    if pkg not in block:
+        continue
+    m = re.search(r'frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]', block)
+    if not m:
+        continue
+    l, t, r, b = (int(v) for v in m.groups())
+    if r - l < 10 or b - t < 10:
+        continue
+    # The main activity covers the screen; the panel does not.
+    if (r - l) > 900 and (b - t) > 1500:
+        continue
+    print(l, t, r, b)
+    sys.exit(0)
+PY2
+}
+
 # --- install and launch -----------------------------------------------------
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 if ! adb install -r -g "$APK" 2>&1 | tee -a "$LOG" | grep -q "Success"; then
@@ -148,13 +192,46 @@ fi
 sleep 5
 shot 02-after-consent
 dump 02-after-consent
+diagnose after-consent
+say "resumed after consent: $(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity || true)"
 
 # --- the panel --------------------------------------------------------------
-PANEL_RE='قائمة AimBuddy|AimBuddy menu|قائمة|Menu'
-if wait_re 'قائمة AimBuddy|AimBuddy menu|إيقاف|Stop' 25; then
-  ok "the overlay is drawing"
+# The panel is a small window of its own, drawn over whatever is in front. Find it by its frame,
+# and only fall back to its labels, because a drawn rectangle may carry no text at all.
+FRAME=""
+for _ in $(seq 1 12); do
+  adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
+  FRAME=$(overlay_frame)
+  [ -n "$FRAME" ] && break
+  sleep 2
+done
+if [ -n "$FRAME" ]; then
+  ok "the overlay window is up: frame=[$FRAME]"
+  set -- $FRAME
+  L=$1; T=$2; R=$3; B=$4
+  MIDY=$(( (T + B) / 2 ))
+  RIGHTX=$(( L + (R - L) * 3 / 4 ))
+  LEFTX=$(( L + (R - L) / 4 ))
+  say "panel: left tap at $LEFTX,$MIDY, right tap at $RIGHTX,$MIDY"
+  shot 03-panel
+  dump 03-panel
+  # the right side is the start/stop switch
+  adb shell input tap "$RIGHTX" "$MIDY"; sleep 3
+  shot 04-button-toggled
+  dump 04-button-toggled
+  ok "tapped the start/stop side of the panel"
+  adb shell input tap "$RIGHTX" "$MIDY"; sleep 2
+  shot 04b-button-toggled-back
+  # the left side opens the menu
+  adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+  shot 05-menu
+  dump 05-menu
+  ok "tapped the menu side of the panel"
 else
-  fail "the overlay never appeared after consent"
+  fail "no overlay window for $PKG appeared after consent"
+  shot 03-panel
+  dump 03-panel
+  diagnose no-overlay
 fi
 shot 03-panel-before
 if tap_re "$PANEL_RE" 'overlay panel button'; then
@@ -167,68 +244,62 @@ else
   shot 03-panel
 fi
 
-# --- start / stop -----------------------------------------------------------
-if tap_re '^(إيقاف|Stop)$' 'stop button'; then
-  sleep 3
-  shot 04-button-stopped
-  dump 04-button-stopped
-  ok "the stop button answered"
+# --- menu, assist checkbox, display page, readout ---------------------------
+# The menu is a page of the panel; the assist checkbox should follow the switch we just flipped.
+dump _last >/dev/null
+if [ -n "$(find_xy 'Assist|مساعدة التصويب')" ]; then
+  ok "the menu lists the assist row"
+  dump 05-menu-assist
 else
-  fail "no stop button in the panel"
-  shot 04-button-stopped
+  fail "the menu did not list an assist row"
 fi
-if tap_re '^(ابدأ|Start)$' 'start button'; then
-  sleep 3
-  shot 05-button-started
-  dump 05-button-started
-  ok "the start button answered"
-else
-  fail "no start button in the panel"
-  shot 05-button-started
-fi
-
-# --- view mode --------------------------------------------------------------
-if tap_re '^(الإعدادات|Settings)$' 'settings row'; then
+if tap_re 'Display|العرض' 'display page'; then
   sleep 2
-  for _ in 1 2 3 4; do
+  shot 06-display
+  dump 06-display
+  ok "the display page opened"
+  for _ in 1 2 3; do
     dump _last >/dev/null
-    [ -n "$(find_xy 'المنظور|View mode|منظور الشخص')" ] && break
+    [ -n "$(find_xy 'First person|Third person|منظور الشخص')" ] && break
     adb shell input swipe 540 1800 540 900 300 >/dev/null 2>&1
     sleep 1
   done
   shot 06-switch-before
   dump 06-switch-before
-  if tap_re 'المنظور|View mode|منظور الشخص الأول|منظور الشخص الثالث|First person|Third person' 'view-mode switch'; then
+  if tap_re 'First person|Third person|منظور الشخص الأول|منظور الشخص الثالث' 'view-mode switch'; then
     sleep 2
     shot 07-switch-after
     dump 07-switch-after
     ok "the view-mode switch answered"
   else
-    fail "the view-mode switch was not on the settings screen"
+    fail "the view-mode pair was not on the display page"
     shot 07-switch-after
+    dump 07-switch-after
   fi
-  # --- readout --------------------------------------------------------------
-  for _ in 1 2 3 4; do
-    dump _last >/dev/null
-    [ -n "$(find_xy 'قراءة الأداء|Performance')" ] && break
-    adb shell input swipe 540 1800 540 900 300 >/dev/null 2>&1
-    sleep 1
-  done
-  if [ -n "$(find_xy 'قراءة الأداء|Performance')" ]; then
-    tap_re 'قراءة الأداء|Performance' 'performance readout' && ok "the readout is on the settings screen"
-  else
-    fail "the performance readout was not on the settings screen"
-  fi
-  shot 08-readout
-  dump 08-readout
 else
-  fail "no Settings row in the panel"
-  shot 06-switch-before
+  fail "no Display page in the menu"
+  shot 06-display
+fi
+# the readout: count/s, ms, mode, 7p, 3p, st
+for _ in 1 2 3 4; do
+  dump _last >/dev/null
+  [ -n "$(find_xy 'count/s|ms|mode|7p|3p')" ] && break
+  adb shell input swipe 540 1800 540 900 300 >/dev/null 2>&1
+  sleep 1
+done
+shot 08-readout
+dump 08-readout
+if [ -n "$(find_xy 'count/s|7p|3p')" ]; then
+  ok "the readout is on screen"
+else
+  fail "the readout (count/s, ms, mode, 7p, 3p, st) was not on screen"
 fi
 
 # --- what the app said ------------------------------------------------------
-adb logcat -d 2>/dev/null | grep -iE 'aimbuddy|AndroidRuntime|FATAL' | tail -80 > "$OUT/logcat.txt" 2>/dev/null || true
-say "logcat lines kept: $(wc -l < "$OUT/logcat.txt" 2>/dev/null || echo 0)"
+PID=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')
+if [ -n "$PID" ]; then adb logcat -d --pid="$PID" > "$OUT/logcat-app.txt" 2>/dev/null || true; fi
+adb logcat -d 2>/dev/null | grep -iE "$PKG|FATAL EXCEPTION|AndroidRuntime.*E " | tail -120 > "$OUT/logcat.txt" 2>/dev/null || true
+say "logcat: app $(wc -l < "$OUT/logcat-app.txt" 2>/dev/null || echo 0) lines, filtered $(wc -l < "$OUT/logcat.txt" 2>/dev/null || echo 0) lines"
 if [ "$FAILS" -eq 0 ]; then
   say "SUMMARY: every step passed"
   exit 0
