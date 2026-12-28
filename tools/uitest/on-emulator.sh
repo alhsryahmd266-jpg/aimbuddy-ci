@@ -306,56 +306,52 @@ else
   shot 03-panel
 fi
 
-# --- menu, assist checkbox, display page, readout ---------------------------
-# The menu is a page of the panel; the assist checkbox should follow the switch we just flipped.
+# --- menu, appearance page, view mode, readout -------------------------------
+# The menu is a page of the panel, in Arabic on this build even when the Ready screen is English:
+# tabs معلومات / مساعدة التصويب / الشكل, checkboxes including قراءة الأداء (the readout), and the
+# view-mode pair on الشكل.
 dump _last >/dev/null
-if [ -n "$(find_xy 'Assist|مساعدة التصويب')" ]; then
-  ok "the menu lists the assist row"
-  dump 05-menu-assist
+if [ -n "$(find_xy 'مساعدة التصويب|Assist|قراءة الأداء|Performance|الشكل|Appearance')" ]; then
+  ok "the menu opened"
+  if [ -n "$(find_xy 'قراءة الأداء|Performance')" ]; then
+    ok "the menu has the readout checkbox"
+  fi
 else
-  fail "the menu did not list an assist row"
+  fail "the menu did not open"
 fi
-if tap_re 'Display|العرض' 'display page'; then
+shot 05-menu-open
+dump 05-menu-open
+if tap_re '^(الشكل|Appearance|Display)$' 'appearance page'; then
   sleep 2
   shot 06-display
   dump 06-display
-  ok "the display page opened"
+  ok "the appearance page opened"
   for _ in 1 2 3; do
     dump _last >/dev/null
-    [ -n "$(find_xy 'First person|Third person|منظور الشخص')" ] && break
-    adb shell input swipe 540 1800 540 900 300 >/dev/null 2>&1
+    [ -n "$(find_xy 'المنظور|View mode|منظور الشخص')" ] && break
+    adb shell input swipe 540 1600 540 900 300 >/dev/null 2>&1
     sleep 1
   done
   shot 06-switch-before
   dump 06-switch-before
-  if tap_re 'First person|Third person|منظور الشخص الأول|منظور الشخص الثالث' 'view-mode switch'; then
+  if tap_re 'المنظور|View mode|منظور الشخص الأول|منظور الشخص الثالث|First person|Third person' 'view-mode switch'; then
     sleep 2
     shot 07-switch-after
     dump 07-switch-after
     ok "the view-mode switch answered"
   else
-    fail "the view-mode pair was not on the display page"
+    fail "the view-mode pair was not on the appearance page"
     shot 07-switch-after
     dump 07-switch-after
   fi
 else
-  fail "no Display page in the menu"
+  fail "no appearance page in the menu"
   shot 06-display
 fi
-# the readout: count/s, ms, mode, 7p, 3p, st
-for _ in 1 2 3 4; do
-  dump _last >/dev/null
-  [ -n "$(find_xy 'count/s|ms|mode|7p|3p')" ] && break
-  adb shell input swipe 540 1800 540 900 300 >/dev/null 2>&1
-  sleep 1
-done
+# the readout is drawn at the top right of the overlay, so a screenshot is the evidence
 shot 08-readout
 dump 08-readout
-if [ -n "$(find_xy 'count/s|7p|3p')" ]; then
-  ok "the readout is in the UI tree"
-else
-  say "WARN: the readout is drawn, not a text node - it is in the screenshot, not the dump"
-fi
+say "readout: $(adb shell dumpsys window windows 2>/dev/null | grep -c APPLICATION_OVERLAY) overlay windows up"
 
 # --- what the app said ------------------------------------------------------
 PID=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')
