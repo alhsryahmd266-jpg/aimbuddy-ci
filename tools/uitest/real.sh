@@ -171,11 +171,15 @@ test_touch() {
 
 shim_root() {
   say "--- installing a Magisk-shaped su (setuid sh) so 'su -c cmd' works"
-  say "verity: $(adb shell 'avbctl disable-verification' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "overlay attempt: $(adb shell 'mkdir -p /data/local/tmp/ovl/upper /data/local/tmp/ovl/work; mount -t overlay overlay -o lowerdir=/system,upperdir=/data/local/tmp/ovl/upper,workdir=/data/local/tmp/ovl/work /system 2>&1; touch /system/bin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  adb shell 'rm -f /system/bin/.rwtest 2>/dev/null' >/dev/null 2>&1 || true
+  if ! adb shell 'touch /system/bin/.rwtest 2>/dev/null && rm -f /system/bin/.rwtest' >/dev/null 2>&1; then
+    say "overlay did not take, falling back to verity off and a reboot"
+    say "verity: $(adb shell 'avbctl disable-verification' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   adb disable-verity 2>&1 | tr -d '\r' | tee -a "$LOG" || true
   adb reboot >/dev/null 2>&1 || true
   sleep 12
-  adb wait-for-device
+  timeout 180 adb wait-for-device
   local t=0
   while [ "$t" -lt 240 ]; do
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
@@ -183,7 +187,7 @@ shim_root() {
   done
   adb root >/dev/null 2>&1 || true
   sleep 6
-  adb wait-for-device
+  timeout 180 adb wait-for-device
   adb shell setenforce 0 >/dev/null 2>&1 || true
   adb shell settings put system pointer_location 1 >/dev/null 2>&1 || true
   say "boot_completed: $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')  selinux: $(adb shell getenforce 2>/dev/null | tr -d '\r')"
@@ -194,6 +198,7 @@ shim_root() {
   # (/system/bin), executable by an app, taking "su -c cmd" and "su 0 cmd" and answering
   # "su -v". The stock /system/xbin/su is AOSP su (uid/gid only) at mode 4750 root:shell,
   # so an app cannot even run it. tools/uitest/su is that binary: raw syscalls, static.
+  fi
   adb push "$HERE/su" /data/local/tmp/su 2>&1 | tail -1 | tee -a "$LOG"
   for dst in /system/bin/su /system/xbin/su; do
     adb shell "cp -f /data/local/tmp/su $dst 2>/dev/null; chown root:shell $dst 2>/dev/null; chmod 4755 $dst 2>/dev/null" >/dev/null 2>&1 || true
@@ -229,14 +234,14 @@ record() { # $1 seconds, $2 out name
   sleep $(( $1 + 3 ))
   wait $p 2>/dev/null || true
   adb shell "pkill -f 'getevent -lt'" >/dev/null 2>&1 || true
-  adb pull /sdcard/rec.mp4 "$OUT/$2.mp4" 2>&1 | tail -1 | tee -a "$LOG"
-  adb pull "/sdcard/ge-$2.txt" "$OUT/ge-$2.txt" 2>&1 | tail -1 | tee -a "$LOG"
+  timeout 120 adb pull /sdcard/rec.mp4 "$OUT/$2.mp4" 2>&1 | tail -1 | tee -a "$LOG"
+  timeout 60 adb pull "/sdcard/ge-$2.txt" "$OUT/ge-$2.txt" 2>&1 | tail -1 | tee -a "$LOG"
   say "recording $2: $(stat -c%s "$OUT/$2.mp4" 2>/dev/null || echo 0) bytes, input events $2: $(wc -l < "$OUT/ge-$2.txt" 2>/dev/null || echo 0) lines"
 }
 
 adb start-server >/dev/null 2>&1 || true
 adb root >/dev/null 2>&1 || true
-adb wait-for-device
+timeout 180 adb wait-for-device
 sleep 3
 say "build type: $(adb shell getprop ro.build.type | tr -d '\r')  sdk: $(adb shell getprop ro.build.version.sdk | tr -d '\r')  model: $(adb shell getprop ro.product.model | tr -d '\r')"
 say "geometry: $(adb shell wm size | tr -d '\r')  $(adb shell wm density | tr -d '\r')"
