@@ -135,12 +135,23 @@ snap() {
   adb shell dumpsys activity services "$PKG" > "$OUT/$tag-services.txt" 2>&1
   adb shell dumpsys media_projection > "$OUT/$tag-projection.txt" 2>&1
   adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity | sed 's/^ *//' > "$OUT/$tag-activity.txt"
+  adb logcat -b crash -d -t 400 > "$OUT/$tag-crash.txt" 2>&1
   adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
   local w proj; w=$(overlay_frame); proj=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/$tag-projection.txt")
   say "snap $tag: pid=${p:-none} threads=$(grep -c '^ *[0-9]' "$OUT/$tag-threads.txt" 2>/dev/null || echo 0) overlays=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt" 2>/dev/null || echo 0) capture_session=$proj frame=[${w:-none}]"
   say "snap $tag: $(cat "$OUT/$tag-activity.txt")"
 }
 threads() { awk 'NR>1{print $NF}' "$OUT/$1-threads.txt" 2>/dev/null | sort; }
+alive() { [ -n "$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')" ]; }
+crash_tail() { adb logcat -b crash -d -t 60 2>/dev/null | tail -25; }
+recover() {
+  say "RECOVERY: the app process is gone; relaunching it so the remaining checks still run"
+  crash_tail | tee -a "$LOG"
+  adb shell am start -W -n "$COMP" >/dev/null 2>&1; sleep 6
+  tap_re '^(Start|ابدأ)$' 'start (after the crash)' || true
+  wait_re 'Start now|السماح|Allow' 15 && tap_re 'Start now|السماح|Allow' 'consent (after the crash)' || true
+  sleep 6
+}
 
 # --- device, install, launch ------------------------------------------------
 adb start-server >/dev/null 2>&1 || true
@@ -152,7 +163,12 @@ say "device: $(adb shell getprop ro.product.model | tr -d '\r') abi=$(adb shell 
 say "apk: $APK package: $PKG component: $COMP"
 adb install -r -g "$APK" 2>&1 | tail -2 | tee -a "$LOG"
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
+adb shell pm disable-user --user 0 com.google.android.calendar >/dev/null 2>&1 || true
+adb shell am force-stop com.google.android.calendar >/dev/null 2>&1 || true
 adb logcat -c >/dev/null 2>&1 || true
+adb logcat -v time > "$OUT/logcat.txt" 2>&1 &
+LOGPID=$!
+trap 'kill "$LOGPID" 2>/dev/null || true' EXIT
 adb shell am start -W -n "$COMP" 2>&1 | tail -3 | tee -a "$LOG"
 sleep 8
 tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
@@ -202,8 +218,12 @@ fi
 # --- 2. resume from the panel ----------------------------------------------
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
 snap 04-resumed-a
-sleep 4
+sleep 3
 snap 04-resumed-b
+sleep 6
+snap 04-resumed-c
+sleep 6
+snap 04-resumed-d
 RESUMED_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/04-resumed-a-projection.txt")
 [ "$RESUMED_PROJ" -ge 1 ] && ok "resumed: capture session still open" || fail "resumed: capture session is gone"
 say "threads that came back with the resume:"
@@ -226,6 +246,7 @@ else
 fi
 
 # --- 3. the drawer, while running ------------------------------------------
+if ! alive; then recover; snap 04-after-recovery; fi
 adb shell input tap "$LEFTX" "$MIDY"; sleep 3
 shot 05-drawer-running
 say "menu tapped while running; drawer screenshot 05-drawer-running.png"
@@ -240,6 +261,7 @@ if [ "$(cat "$OUT/04-resumed-a-activity.txt")" = "$LAUNCHER" ]; then
 fi
 
 # --- 4. the drawer, while paused -------------------------------------------
+if ! alive; then recover; snap 06b-after-recovery; fi
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
 snap 07-paused-again
 adb shell input tap "$LEFTX" "$MIDY"; sleep 3
