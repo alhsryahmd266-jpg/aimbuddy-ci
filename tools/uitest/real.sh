@@ -148,11 +148,19 @@ shim_root() {
   say "remount: $(adb remount 2>&1 | tr -d '\r' | tr '\n' ' ')"
   say "system rw: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1; touch /system/xbin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   adb shell 'rm -f /system/xbin/.rwtest 2>/dev/null' >/dev/null 2>&1 || true
-  adb shell 'cp /system/bin/sh /system/xbin/su.new 2>/dev/null; chown root:shell /system/xbin/su.new 2>/dev/null; chmod 4755 /system/xbin/su.new 2>/dev/null; cp -f /system/xbin/su /system/xbin/su.aosp 2>/dev/null; mv -f /system/xbin/su.new /system/xbin/su 2>/dev/null; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
-  say "su -c id after the write path: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  # The app looks for su the way a Magisk phone has it: on PATH (/system/bin) and
+  # executable by an app (the stock /system/xbin/su is root:shell 4750, so an app cannot
+  # even run it). Put a Magisk-shaped su at both paths: a setuid copy of sh, so
+  # "su -c cmd" runs cmd as root.
+  for dst in /system/bin/su /system/xbin/su /sbin/su; do
+    adb shell "cp /system/bin/sh $dst.new 2>/dev/null; chown root:shell $dst.new 2>/dev/null; chmod 4755 $dst.new 2>/dev/null; cp -f $dst $dst.aosp 2>/dev/null; mv -f $dst.new $dst 2>/dev/null" >/dev/null 2>&1 || true
+  done
+  say "su paths now: $(adb shell 'ls -l /system/bin/su /system/xbin/su /sbin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"
+  say "su -c id after the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "su 0 id after the shim: $(adb shell 'su 0 id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   if adb shell 'su -c id' 2>&1 | grep -q 'invalid uid'; then
     say "write path did not take, trying a bind mount"
-    adb shell 'cp /system/bin/sh /data/local/tmp/su; chown root:shell /data/local/tmp/su; chmod 4755 /data/local/tmp/su; mount --bind /data/local/tmp/su /system/xbin/su 2>&1; mount -o remount,bind,suid /system/xbin/su 2>&1; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
+    adb shell 'cp /system/bin/sh /data/local/tmp/su; chown root:shell /data/local/tmp/su; chmod 4755 /data/local/tmp/su; mount --bind /data/local/tmp/su /system/bin/su 2>&1; mount -o remount,bind,suid /system/bin/su 2>&1; ls -l /system/bin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
     say "su -c id after the bind mount: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   fi
 }
