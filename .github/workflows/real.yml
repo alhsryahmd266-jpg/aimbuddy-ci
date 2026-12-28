@@ -13,11 +13,6 @@ on:
         description: 'Real clip asset name in aim-rig-assets (real1_rig.mp4 | real2_rig.mp4 | real3_rig.mp4 | none)'
         required: false
         default: 'real1_rig.mp4'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/real.yml'
-      - 'tools/uitest/real.sh'
 
 permissions:
   contents: read
