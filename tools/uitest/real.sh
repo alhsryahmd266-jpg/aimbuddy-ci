@@ -95,6 +95,8 @@ say "text nodes on the app home:"; texts 03-app-home | tee -a "$LOG"
 # Models screen -> main screen
 tap_re '^Done$' 'Done (leave the Models screen)' || say "no Done button"
 sleep 3
+tap_re '^(Got it|OK|Close)$' 'about dialog' || say "no about dialog"
+sleep 2
 shot 04-main-screen
 dump 04-main-screen
 say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
@@ -120,5 +122,28 @@ for opt in 'Shizuku' 'Root' 'ADB' 'Wireless'; do
     break
   fi
 done
+if [ "${UITEST_CLIP:-}" = "1" ] && [ -f "${UITEST_CLIP_FILE:-/tmp/uitest/clip.mp4}" ]; then
+  say "clip phase: pushing the clip and recording the screen while the aim runs"
+  adb push "${UITEST_CLIP_FILE:-/tmp/uitest/clip.mp4}" /sdcard/Movies/clip.mp4 2>&1 | tail -1 | tee -a "$LOG"
+  adb shell settings put system pointer_location 1
+  adb shell am start -n "$PKG/com.aimbuddy.MainActivity" >/dev/null 2>&1; sleep 4
+  shot 08-before-start
+  tap_re '^(Start|ابدأ)$' 'start' || say "no start button"
+  wait_re 'Start now|السماح|Allow' 20 && tap_re 'Start now|السماح|Allow' 'consent' || say "no consent dialog"
+  sleep 5
+  shot 09-running
+  say "touch access state: $(dump 09-running; texts 09-running | grep -i 'touch' | tr '\n' ' ')"
+  adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Movies/clip.mp4 -t video/mp4 >/dev/null 2>&1
+  sleep 3
+  shot 10-player
+  adb shell screenrecord --time-limit 30 --bit-rate 8000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
+  RECPID=$!
+  sleep 32
+  wait $RECPID 2>/dev/null || true
+  adb pull /sdcard/rec.mp4 "$OUT/rec.mp4" 2>&1 | tail -1 | tee -a "$LOG"
+  shot 11-after-record
+  say "recording: $(stat -c%s "$OUT/rec.mp4" 2>/dev/null || echo 0) bytes"
+  adb shell settings put system pointer_location 0
+fi
 shot 07-end
 say "SUMMARY: done"
