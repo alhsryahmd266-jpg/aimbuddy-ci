@@ -114,49 +114,72 @@ sleep 6
 snap 02-running-a
 sleep 4
 snap 02-running-b
-ok "started; running state captured twice, four seconds apart (02-running-a/b)"
+RUN_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
+ok "started; running state captured twice, four seconds apart (02-running-a/b), $RUN_OVERLAYS overlay windows"
 
-# --- stop it from the panel --------------------------------------------------
 adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
 FRAME=$(overlay_frame)
 if [ -z "$FRAME" ]; then fail "no overlay window to tap"; else
   set -- $FRAME; L=$1; T=$2; R=$3; B=$4
   MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
   say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY toggle tap=$RIGHTX,$MIDY"
-  adb shell input tap "$RIGHTX" "$MIDY"; sleep 5
-  snap 03-stopped-a
-  sleep 4
-  snap 03-stopped-b
-  ok "tapped the panel to stop; stopped state captured twice"
 
-  # --- the drawer ------------------------------------------------------------
-  adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+  # --- the drawer, while it is running ------------------------------------
+  adb shell input tap "$LEFTX" "$MIDY"; sleep 4
   adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
-  DFRAME=$(overlay_frame)
   shot 04-drawer-open
-  if [ -z "$DFRAME" ]; then
-    fail "the drawer did not open (no overlay window)"
+  OPEN_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
+  DFRAME=$(overlay_frame)
+  say "drawer: $OPEN_OVERLAYS overlay windows, biggest frame=[${DFRAME:-none}]"
+  if [ -z "$DFRAME" ] || [ "$DFRAME" = "$FRAME" ]; then
+    fail "the drawer did not open: the biggest overlay window is still the panel"
   else
+    ok "the drawer opened: $OPEN_OVERLAYS overlay windows, drawer frame=[$DFRAME]"
     set -- $DFRAME; DL=$1; DT=$2; DR=$3; DB=$4
     DW=$((DR - DL)); DH=$((DB - DT))
-    say "drawer frame=[$DFRAME] size=${DW}x${DH}"
-    # a checkbox in the drawer: Performance readout, about 0.57 down, near the left edge
+    say "drawer size ${DW}x${DH}"
+    # a checkbox: Performance readout, about 57% down and near the left edge
     CBX=$(( DL + DW * 9 / 100 )); CBY=$(( DT + DH * 57 / 100 ))
     adb shell input tap "$CBX" "$CBY"; sleep 2
     shot 05-drawer-toggle-tapped
-    say "tapped a drawer checkbox at $CBX,$CBY"
-    # the box-thickness slider, about 0.88 down, dragged from the middle to the right
-    SLY=$(( DT + DH * 88 / 100 )); SLX1=$(( DL + DW * 50 / 100 )); SLX2=$(( DL + DW * 88 / 100 ))
-    adb shell input swipe "$SLX1" "$SLY" "$SLX2" "$SLY" 400; sleep 2
+    say "tapped the Performance readout checkbox at $CBX,$CBY"
+    # the box-thickness slider: about 87% down, dragged from the middle to the right
+    SLY=$(( DT + DH * 87 / 100 )); SLX1=$(( DL + DW * 50 / 100 )); SLX2=$(( DL + DW * 88 / 100 ))
+    adb shell input swipe "$SLX1" "$SLY" "$SLX2" "$SLY" 500; sleep 2
     shot 06-drawer-slider-dragged
     say "dragged the thickness slider from $SLX1,$SLY to $SLX2,$SLY"
-    # Close, bottom left of the drawer
+    # Close: bottom left of the drawer
     CLX=$(( DL + DW * 26 / 100 )); CLY=$(( DT + DH * 96 / 100 ))
     adb shell input tap "$CLX" "$CLY"; sleep 3
     adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
     shot 07-drawer-after-close
-    say "tapped Close at $CLX,$CLY; overlays now $(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")"
+    CLOSED_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
+    say "tapped Close at $CLX,$CLY; overlay windows now $CLOSED_OVERLAYS (were $OPEN_OVERLAYS open, $RUN_OVERLAYS running)"
+    if [ "$CLOSED_OVERLAYS" -lt "$OPEN_OVERLAYS" ]; then
+      ok "Close closed the drawer"
+    else
+      fail "Close did not close the drawer: still $CLOSED_OVERLAYS overlay windows"
+    fi
   fi
+
+  # --- stop it, from the panel --------------------------------------------
+  adb shell input tap "$RIGHTX" "$MIDY"; sleep 5
+  snap 08-stopped-a
+  sleep 4
+  snap 08-stopped-b
+  ok "tapped the panel to stop; stopped state captured twice"
+
+  # --- and start it again --------------------------------------------------
+  adb shell input tap "$RIGHTX" "$MIDY"; sleep 5
+  shot 09-after-panel-tap
+  say "after tapping the stopped panel: $(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity || true)"
+  tap_re '^(Start|ابدأ)$' 'start again' || say "no start button after the panel tap"
+  wait_re 'Start now|السماح|Allow' 20 && tap_re 'Start now|السماح|Allow' 'consent again' || say "no consent dialog on the restart"
+  sleep 6
+  snap 09-restarted-a
+  sleep 4
+  snap 09-restarted-b
+  ok "restarted from the app; restarted state captured twice"
 fi
 
 # --- what the app said ------------------------------------------------------
