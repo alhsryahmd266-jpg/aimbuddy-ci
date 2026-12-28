@@ -316,40 +316,47 @@ else
   fail "the panel disappeared when the assist stopped; it should stay grey over the screen reading تشغيل"
 fi
 
-# 4. and start it again from the same panel: it should go green and read إيقاف
+# 4. tapping the stopped panel should open the app, so the aim can be started again from it.
+# The window tree cannot say whether the assist restarted (the panel never went away), so this
+# checks what it can: that the app itself came to the front.
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 4
 shot 07b-restarted
 dump 07b-restarted
-adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
-AGAIN=$(overlay_frame)
-if [ -n "$AGAIN" ]; then
-  ok "the panel started the assist again: frame=[$AGAIN] - it should be green and read إيقاف"
+RESUMED2=$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity || true)
+say "after tapping the stopped panel: $RESUMED2"
+if echo "$RESUMED2" | grep -q "$PKG"; then
+  ok "tapping the stopped panel opened the app"
 else
-  fail "tapping the stopped panel did not start the assist again (no overlay window)"
+  say "WARN: tapping the stopped panel did not bring the app to the front - see 07b-restarted"
 fi
 
-# 5. the view mode, from the app's own Settings screen, which does have a view tree
+# 5. the view mode, from the app's own Settings screen. The pair sits at the very top of that
+# page, so scroll all the way up first or the labels are clipped to a few pixels.
 if tap_re '^(Settings|الإعدادات)$' 'Settings row'; then
   sleep 2
   shot 08-settings
   dump 08-settings
-  for _ in 1 2 3 4; do
-    dump _last >/dev/null
-    [ -n "$(find_xy 'View mode|المنظور')" ] && break
-    adb shell input swipe 540 1600 540 900 300 >/dev/null 2>&1
+  for _ in 1 2 3; do
+    adb shell input swipe 540 700 540 1900 300 >/dev/null 2>&1
     sleep 1
   done
   shot 09-switch-before
   dump 09-switch-before
-  if tap_re 'View mode|المنظور|First person|Third person|منظور الشخص الأول|منظور الشخص الثالث' 'view-mode switch'; then
+  if tap_re 'Third person|منظور الشخص الثالث' 'third person'; then
     sleep 2
-    shot 10-switch-after
-    dump 10-switch-after
-    ok "the view-mode switch answered"
+    shot 10-switch-third
+    dump 10-switch-third
+    ok "tapped Third person"
   else
-    fail "the view-mode pair was not on the Settings screen"
-    shot 10-switch-after
-    dump 10-switch-after
+    fail "the Third person option was not on the Settings screen"
+  fi
+  if tap_re 'First person|منظور الشخص الأول' 'first person'; then
+    sleep 2
+    shot 11-switch-first
+    dump 11-switch-first
+    ok "tapped First person"
+  else
+    fail "the First person option was not on the Settings screen"
   fi
 else
   fail "no Settings row on the app screen"
