@@ -1,0 +1,13 @@
+# Hand-drawn ground truth for the real gameplay clips.
+# Drawn by the CI agent, not measured: for each clip I picked frames where one enemy player is
+# unambiguous, marked the box by eye on a 4x zoom of the source frame, and left out every
+# stretch where no target was clear. Boxes are the player's visible body, head to feet.
+# Source pixels are the clip's own frame (W x H). Normalized columns are the same box as a
+# fraction of the clip frame, which is what the rig analysis maps through the video band.
+clip,t_s,target,W,H,x1,y1,x2,y2,nx1,ny1,nx2,ny2
+clip1,3.0,T1,1280,576,618,258,662,292,0.4828,0.4479,0.5172,0.5069
+clip1,6.0,T1,1280,576,615,260,665,297,0.4805,0.4514,0.5195,0.5156
+clip3,0.5,T1,2400,1080,1090,375,1160,545,0.4542,0.3472,0.4833,0.5046
+clip3,1.0,T1,2400,1080,1040,395,1130,625,0.4333,0.3657,0.4708,0.5787
+clip3,1.5,T1,2400,1080,1010,405,1105,655,0.4208,0.3750,0.4604,0.6065
+clip3,2.0,T1,2400,1080,1120,395,1230,640,0.4667,0.3657,0.5125,0.5926
