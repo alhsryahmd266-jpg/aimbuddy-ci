@@ -161,6 +161,7 @@ test_touch() {
   shot "05b-test-touch-$tag"
   dump "05b-test-touch-$tag"
   say "text after Test touch access ($tag):"; texts "05b-test-touch-$tag" | tee -a "$LOG"
+  say "RootShell tag ($tag): $(adb shell 'logcat -d -s RootShell:* 2>/dev/null | tail -15' 2>&1 | tr -d '\r' | tr '\n' '|')"
   say "su.log after the test ($tag): $(timeout 20 adb shell 'cat /data/local/tmp/su.log 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
   say "avc denials ($tag): $(adb shell 'dmesg 2>/dev/null | grep -i "avc:" | tail -6' | tr -d '\r' | tr '\n' ' ')"
   if texts "05b-test-touch-$tag" | grep -qiE 'No route was available|not available|Not running|has to be running'; then
