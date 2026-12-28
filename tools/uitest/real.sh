@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Real-swipe rig, step 1: get a touch route on a userdebug emulator and find out how the
-# app's Touch access screen wants to be set up. No aim measurement yet - this run only
-# establishes whether injections are possible on this image and what the app offers.
+# Real-swipe rig v3.
+# A userdebug API 30 emulator at his phone's geometry (1080x2340, 440 dpi), root from adb and
+# SELinux permissive so the app's root touch route can actually inject, then clip phases:
+#   A  synthetic clip, portrait, exact ground truth (aim-rig-clip-1)
+#   B  real gameplay clip, landscape (how the game actually runs on his phone)
+#   C  real gameplay clip, portrait (letterboxed band)
+# Measurement is the system pointer overlay recorded by screenrecord.
 set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
-SZK="${UITEST_SHIZUKU:-$OUT/shizuku.apk}"
 mkdir -p "$OUT"
 LOG="$OUT/report.txt"; : > "$LOG"
 say() { echo "$@" | tee -a "$LOG"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; say "screenshot $1.png $(stat -c%s "$OUT/$1.png" 2>/dev/null || echo 0) bytes"; }
-dump() { timeout 30 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 30 adb shell cat /sdcard/ui.xml > "$OUT/$1.xml" 2>/dev/null; }
+dump() { timeout 40 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 40 adb shell cat /sdcard/ui.xml > "$OUT/$1.xml" 2>/dev/null; }
 texts() {
   python3 - "$OUT/$1.xml" <<'PY'
 import re, sys
@@ -46,11 +49,6 @@ tap_re() {
   if [ -n "$xy" ]; then adb shell input tap $xy; say "tapped $label at $xy"; sleep 2; return 0; fi
   say "not on screen: $label"; return 1
 }
-wait_re() {
-  local regex="$1" secs="${2:-15}" t=0
-  while [ "$t" -lt "$secs" ]; do dump _last >/dev/null; [ -n "$(find_xy "$regex")" ] && return 0; sleep 2; t=$((t+2)); done
-  return 1
-}
 
 adb start-server >/dev/null 2>&1 || true
 adb root >/dev/null 2>&1 || true
@@ -60,27 +58,12 @@ say "build type: $(adb shell getprop ro.build.type | tr -d '\r')  sdk: $(adb she
 say "geometry: $(adb shell wm size | tr -d '\r')  $(adb shell wm density | tr -d '\r')"
 say "adb identity: $(adb shell id | tr -d '\r')"
 say "su on the image: $(adb shell 'ls -l /system/xbin/su /system/bin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"
-say "selinux: $(adb shell getenforce | tr -d '\r')"
+say "selinux before: $(adb shell getenforce | tr -d '\r')"
+adb shell setenforce 0 >/dev/null 2>&1 || true
+say "selinux after setenforce 0: $(adb shell getenforce | tr -d '\r')"
+say "su -c id from shell: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+adb shell settings put system pointer_location 1
 
-# Shizuku, started from adb as the shell user
-adb install -r -g "$SZK" 2>&1 | tail -1 | tee -a "$LOG"
-say "shizuku packages: $(adb shell pm list packages 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
-adb shell monkey -p moe.shizuku.privileged.api -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-sleep 8
-shot 01-shizuku-app
-say "shizuku data dir: $(adb shell ls -la /sdcard/Android/data/moe.shizuku.privileged.api/ 2>&1 | tr -d '\r' | tr '\n' ' ')"
-if [ -f /dev/null ]; then :; fi
-if adb shell test -f /sdcard/Android/data/moe.shizuku.privileged.api/start.sh; then
-  adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh > "$OUT/01-shizuku-start.txt" 2>&1
-  say "shizuku start output: $(tr -d '\r' < "$OUT/01-shizuku-start.txt" | tr '\n' ' ' | cut -c1-300)"
-else
-  say "no start.sh in the shizuku data dir yet"
-fi
-sleep 5
-say "shizuku processes: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
-shot 02-shizuku-started
-
-# the aim app: it opens on the Models screen, so get past it first
 adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
 PKG=$(unzip -p "$APK" resources.arsc 2>/dev/null | strings -e l | grep -m1 -o 'com\.aimbuddy[a-z0-9._]*' || true)
 say "package: $PKG"
@@ -88,11 +71,6 @@ adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/com.aimbuddy.MainActivity" 2>&1 | tail -3 | tee -a "$LOG"
 sleep 6
 tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
-shot 03-app-home
-dump 03-app-home
-say "text nodes on the app home:"; texts 03-app-home | tee -a "$LOG"
-
-# Models screen -> main screen
 tap_re '^Done$' 'Done (leave the Models screen)' || say "no Done button"
 sleep 3
 tap_re '^(Got it|OK|Close)$' 'about dialog' || say "no about dialog"
@@ -107,43 +85,96 @@ shot 05-touch-access
 dump 05-touch-access
 say "text nodes on the Touch access screen:"; texts 05-touch-access | tee -a "$LOG"
 
-# try each route the screen offers, and record what happens
-for opt in 'Shizuku' 'Root' 'ADB' 'Wireless'; do
-  if tap_re "^$opt" "route: $opt"; then
-    sleep 4
-    shot "06-route-$opt"
-    dump "06-route-$opt"
-    say "text nodes after choosing $opt:"; texts "06-route-$opt" | tee -a "$LOG"
-    tap_re '^(Allow|Allow all the time|OK|Grant|Start|موافق|السماح|تفعيل)$' "permission for $opt" || say "no permission dialog for $opt"
-    sleep 3
-    shot "07-after-$opt"
-    dump "07-after-$opt"
-    say "text nodes after the $opt permission:"; texts "07-after-$opt" | tee -a "$LOG"
-    break
-  fi
-done
-if [ "${UITEST_CLIP:-}" = "1" ] && [ -f "${UITEST_CLIP_FILE:-/tmp/uitest/clip.mp4}" ]; then
-  say "clip phase: pushing the clip and recording the screen while the aim runs"
-  adb push "${UITEST_CLIP_FILE:-/tmp/uitest/clip.mp4}" /sdcard/Movies/clip.mp4 2>&1 | tail -1 | tee -a "$LOG"
-  adb shell settings put system pointer_location 1
+tap_re '^Root$' 'route: Root' || say "no Root option"
+sleep 4
+shot 06-route-Root
+dump 06-route-Root
+say "text nodes after choosing Root:"; texts 06-route-Root | tee -a "$LOG"
+adb shell input keyevent 4; sleep 2
+dump 07-main-again
+say "text nodes back on the main screen:"; texts 07-main-again | tee -a "$LOG"
+
+start_aim() {
   adb shell am start -n "$PKG/com.aimbuddy.MainActivity" >/dev/null 2>&1; sleep 4
-  shot 08-before-start
-  tap_re '^(Start|ابدأ)$' 'start' || say "no start button"
-  wait_re 'Start now|السماح|Allow' 20 && tap_re 'Start now|السماح|Allow' 'consent' || say "no consent dialog"
+  tap_re '^Done$' 'Done' || true
+  tap_re '^(Got it|OK|Close)$' 'about' || true
+  dump _last
+  say "screen before Start:"; texts _last | tee -a "$LOG"
+  tap_re '^(Start|ابدأ)$' 'Start' || { say "NO START BUTTON"; return 1; }
   sleep 5
+  tap_re '^(Allow|Grant|OK|موافق|السماح|تفعيل|Start now|Grant access|السماح بالوصول)$' 'grant dialog' || say "no grant dialog"
+  sleep 6
   shot 09-running
-  say "touch access state: $(dump 09-running; texts 09-running | grep -i 'touch' | tr '\n' ' ')"
-  adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Movies/clip.mp4 -t video/mp4 >/dev/null 2>&1
-  sleep 3
-  shot 10-player
-  adb shell screenrecord --time-limit 30 --bit-rate 8000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
-  RECPID=$!
-  sleep 32
-  wait $RECPID 2>/dev/null || true
-  adb pull /sdcard/rec.mp4 "$OUT/rec.mp4" 2>&1 | tail -1 | tee -a "$LOG"
-  shot 11-after-record
-  say "recording: $(stat -c%s "$OUT/rec.mp4" 2>/dev/null || echo 0) bytes"
-  adb shell settings put system pointer_location 0
+  dump 09-running
+  say "after Start:"; texts 09-running | tee -a "$LOG"
+  say "touch access row: $(texts 09-running | grep -i 'touch access' | tr '\n' ' ')"
+  say "overlay windows: $(adb shell dumpsys window windows 2>/dev/null | grep -c 'APPLICATION_OVERLAY' | tr -d '\r')"
+  adb shell dumpsys window windows 2>/dev/null | grep -iE 'APPLICATION_OVERLAY|aimbuddy' | head -12 | tee -a "$LOG"
+  say "logcat:"; adb shell logcat -d -t 400 2>/dev/null | grep -iE 'aimbuddy|inject|su:|root' | tail -30 | tee -a "$LOG"
+  return 0
+}
+
+play_clip() { # $1 remote path, $2 label
+  adb shell am force-stop com.android.gallery3d >/dev/null 2>&1 || true
+  adb shell am start -a android.intent.action.VIEW -d "file://$1" -t video/mp4 >/dev/null 2>&1
+  sleep 4
+  adb shell input keyevent 126; sleep 1
+  shot "p-$2-a"; sleep 1; shot "p-$2-b"
+  if cmp -s "$OUT/p-$2-a.png" "$OUT/p-$2-b.png"; then
+    say "player looks paused on $2, tapping the middle of the video"
+    adb shell input tap 540 1170 >/dev/null 2>&1; sleep 1
+    shot "p-$2-c"; sleep 1; shot "p-$2-d"
+    cmp -s "$OUT/p-$2-c.png" "$OUT/p-$2-d.png" && say "STILL PAUSED on $2" || say "playing after the tap on $2"
+  else
+    say "player is advancing on $2"
+  fi
+}
+
+record() { # $1 seconds, $2 out name
+  adb shell rm -f /sdcard/rec.mp4 >/dev/null 2>&1
+  adb shell screenrecord --time-limit "$1" --bit-rate 8000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
+  local p=$!
+  sleep $(( $1 + 3 ))
+  wait $p 2>/dev/null || true
+  adb pull /sdcard/rec.mp4 "$OUT/$2.mp4" 2>&1 | tail -1 | tee -a "$LOG"
+  say "recording $2: $(stat -c%s "$OUT/$2.mp4" 2>/dev/null || echo 0) bytes"
+}
+
+start_aim || say "aim did not start"
+
+# --- phase A: synthetic clip, portrait, exact ground truth
+say "=== phase A: synthetic clip, portrait"
+adb push "${UITEST_CLIP_FILE:-$OUT/clip.mp4}" /sdcard/Movies/clip.mp4 2>&1 | tail -1 | tee -a "$LOG"
+play_clip /sdcard/Movies/clip.mp4 A
+shot p-A-before
+record 27 recA
+shot p-A-after
+
+# --- phase B: real gameplay clip, landscape
+if [ -f "$OUT/real.mp4" ]; then
+  say "=== phase B: real clip, landscape"
+  adb push "$OUT/real.mp4" /sdcard/Movies/real.mp4 2>&1 | tail -1 | tee -a "$LOG"
+  adb shell settings put system accelerometer_rotation 0
+  adb shell settings put system user_rotation 1
+  sleep 4
+  say "geometry now: $(adb shell wm size | tr -d '\r')  rotation: $(adb shell settings get system user_rotation | tr -d '\r')"
+  shot p-B-rotated
+  start_aim || say "aim did not start in landscape"
+  play_clip /sdcard/Movies/real.mp4 B
+  shot p-B-before
+  record 13 recB
+  shot p-B-after
+  # --- phase C: same clip, portrait
+  say "=== phase C: real clip, portrait"
+  adb shell settings put system user_rotation 0
+  sleep 4
+  start_aim || say "aim did not start in portrait"
+  play_clip /sdcard/Movies/real.mp4 C
+  record 13 recC
+  shot p-C-after
 fi
+
+adb shell settings put system pointer_location 0
+adb shell settings put system user_rotation 0
 shot 07-end
 say "SUMMARY: done"
