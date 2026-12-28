@@ -208,6 +208,66 @@ def main():
         errs.append({'clip_t': f['clip_t'], 'target': g['target'], 'err_px': round(d, 1),
                      'dx': round((f['touch_n'][0] - cx) * cw, 1), 'dy': round((f['touch_n'][1] - cy) * ch, 1)})
 
+    # hold drift: per contiguous run of injections against the same labelled target
+    runs, cur = [], []
+    for f in inj:
+        g = gt_at(f['clip_t'])
+        if not g:
+            continue
+        if cur and (f['i'] - cur[-1][0]['i'] > 3 or g['target'] != cur[-1][1]['target']):
+            runs.append(cur)
+            cur = []
+        cur.append((f, g))
+    if cur:
+        runs.append(cur)
+
+    hold = []
+    for r in runs:
+        if len(r) < 3:
+            continue
+        dx = [(f['touch_n'][0] - (g['nbox'][0] + g['nbox'][2]) / 2) * cw for f, g in r]
+        dy = [(f['touch_n'][1] - (g['nbox'][1] + g['nbox'][3]) / 2) * ch for f, g in r]
+        hold.append({'target': r[0][1]['target'], 'frames': len(r),
+                     'from_clip_t': r[0][0]['clip_t'], 'to_clip_t': r[-1][0]['clip_t'],
+                     'drift_x_px': round(max(dx) - min(dx), 1),
+                     'drift_y_px': round(max(dy) - min(dy), 1),
+                     'std_px': round(float((np.std(dx) ** 2 + np.std(dy) ** 2) ** 0.5), 1)})
+
+    # hand-off: the clip's own target change, and how long until the touch sits on the new one
+    changes = []
+    for a, b in zip(gt, gt[1:]):
+        if a['target'] != b['target']:
+            changes.append((b['t'], b['target']))
+    handoff = []
+    tol = 0.05 * cw
+    for t0, tgt in changes:
+        after = [f for f in inj if f['clip_t'] >= t0]
+        settled = None
+        for k, f in enumerate(after):
+            g = gt_at(f['clip_t'])
+            if not g or g['target'] != tgt:
+                continue
+            cx, cy = (g['nbox'][0] + g['nbox'][2]) / 2, (g['nbox'][1] + g['nbox'][3]) / 2
+            d = (((f['touch_n'][0] - cx) * cw) ** 2 + ((f['touch_n'][1] - cy) * ch) ** 2) ** 0.5
+            if d <= tol:
+                nxt = after[k:k + 3]
+                ok = True
+                for f2 in nxt:
+                    g2 = gt_at(f2['clip_t'])
+                    if not g2:
+                        continue
+                    c2 = ((g2['nbox'][0] + g2['nbox'][2]) / 2, (g2['nbox'][1] + g2['nbox'][3]) / 2)
+                    d2 = (((f2['touch_n'][0] - c2[0]) * cw) ** 2 + ((f2['touch_n'][1] - c2[1]) * ch) ** 2) ** 0.5
+                    if d2 > tol:
+                        ok = False
+                        break
+                if ok:
+                    settled = f['clip_t']
+                    break
+        handoff.append({'target_change_at_clip_t': round(t0, 3), 'new_target': tgt,
+                        'settled_at_clip_t': settled,
+                        'latency_s': round(settled - t0, 3) if settled is not None else None})
+
     window = [f for f in frames if gt_at(f['clip_t'])]
     res = {
         'recording': {'w': rw, 'h': rh, 'fps': rfps, 'frames': len(frames), 'band': band},
@@ -216,6 +276,8 @@ def main():
         'injections': len(inj),
         'gt_frames_in_recording': len(window),
         'injection_rate': round(len(inj) / len(window), 3) if window else None,
+        'hold': hold,
+        'handoff': handoff,
         'landing': {
             'n': len(errs),
             'median_px': round(float(np.median([e['err_px'] for e in errs])), 1) if errs else None,
@@ -228,7 +290,8 @@ def main():
     with open(out_path, 'w') as f:
         json.dump(res, f)
     print(json.dumps({k: res[k] for k in ('recording', 'clip', 'frames_with_touch', 'injections',
-                                          'gt_frames_in_recording', 'injection_rate', 'landing')}, indent=1)[:2000])
+                                          'gt_frames_in_recording', 'injection_rate', 'hold', 'handoff')}, indent=1)[:2500])
+    print('landing:', json.dumps({k: v for k, v in res['landing'].items() if k != 'per_frame'}))
 
 
 if __name__ == '__main__':
