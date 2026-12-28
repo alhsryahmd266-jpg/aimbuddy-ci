@@ -268,6 +268,10 @@ adb root >/dev/null 2>&1 || true
 timeout 180 adb wait-for-device
 sleep 3
 say "build type: $(adb shell getprop ro.build.type | tr -d '\r')  sdk: $(adb shell getprop ro.build.version.sdk | tr -d '\r')  model: $(adb shell getprop ro.product.model | tr -d '\r')"
+# the rig panel is set to his phone's own resolution and density, not the AVD's
+adb shell wm size 1080x2400 >/dev/null 2>&1 || true
+adb shell wm density 440 >/dev/null 2>&1 || true
+say "cores: $(adb shell cat /proc/cpuinfo 2>/dev/null | grep -c processor)  mem: $(adb shell cat /proc/meminfo 2>/dev/null | grep MemTotal | tr -d '\r')"
 say "geometry: $(adb shell wm size | tr -d '\r')  $(adb shell wm density | tr -d '\r')"
 say "adb identity: $(adb shell id | tr -d '\r')"
 say "su on the image: $(adb shell 'ls -l /system/xbin/su /system/bin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"

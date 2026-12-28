@@ -87,13 +87,13 @@ jobs:
       - name: Boot the rig and probe the touch route
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: 31
           target: google_apis
           arch: x86_64
           profile: pixel_5
           disable-animations: true
           emulator-boot-timeout: 480
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none -writable-system
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none -writable-system -memory 8192 -skin 1080x2400
           script: UITEST_CLIP=1 UITEST_CLIP_FILE=/tmp/uitest/clip.mp4 bash tools/uitest/real.sh
 
       - name: Upload
