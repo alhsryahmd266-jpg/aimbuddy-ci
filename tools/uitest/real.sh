@@ -10,6 +10,32 @@ set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
 mkdir -p "$OUT"
+cat > "$OUT/frame.py" <<'PYEOF'
+import re, sys
+pkg, path = sys.argv[1], sys.argv[2]
+try:
+    text = open(path, encoding='utf-8', errors='ignore').read()
+except OSError:
+    sys.exit(0)
+cands = []
+for block in re.split(r'\n  Window #', text):
+    if pkg not in block or 'APPLICATION_OVERLAY' not in block:
+        continue
+    m = re.search(r'mAttrs=\{\((-?\d+),(-?\d+)\)\((\d+)x(\d+)\)', block)
+    if not m:
+        continue
+    x, y, w, h = (int(v) for v in m.groups())
+    if w < 20 or h < 20:
+        continue
+    if w > 1000 and h > 1500:
+        continue
+    cands.append((w * h, x, y, w, h))
+if not cands:
+    sys.exit(0)
+cands.sort(reverse=True)
+_, x, y, w, h = cands[0]
+print(x, y, x + w, y + h)
+PYEOF
 LOG="$OUT/report.txt"; : > "$LOG"
 say() { echo "$@" | tee -a "$LOG"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; say "screenshot $1.png $(stat -c%s "$OUT/$1.png" 2>/dev/null || echo 0) bytes"; }
@@ -61,7 +87,14 @@ say "su on the image: $(adb shell 'ls -l /system/xbin/su /system/bin/su 2>&1' | 
 say "selinux before: $(adb shell getenforce | tr -d '\r')"
 adb shell setenforce 0 >/dev/null 2>&1 || true
 say "selinux after setenforce 0: $(adb shell getenforce | tr -d '\r')"
-say "su -c id from shell: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+say "su -c id from shell before the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+# The image ships AOSP su, which only takes a uid/gid: "su -c cmd" answers
+# "invalid uid/gid '-c'". Root apps on a Magisk phone call "su -c cmd", so give the
+# image a su that behaves like Magisk's: a setuid copy of sh (sh -c cmd == su -c cmd).
+say "remount: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1' | tr -d '\r' | tr '\n' ' ')"
+adb shell 'cp /system/bin/sh /system/xbin/su.new 2>/dev/null; chown root:shell /system/xbin/su.new 2>/dev/null; chmod 4755 /system/xbin/su.new 2>/dev/null; cp -f /system/xbin/su /system/xbin/su.aosp 2>/dev/null; mv -f /system/xbin/su.new /system/xbin/su 2>/dev/null; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
+say "su -c id from shell after the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+say "su -c id as an app uid: $(adb shell 'su 10167 -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
 adb shell settings put system pointer_location 1
 
 adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
@@ -85,6 +118,13 @@ shot 05-touch-access
 dump 05-touch-access
 say "text nodes on the Touch access screen:"; texts 05-touch-access | tee -a "$LOG"
 
+say "--- the app's own touch-access test"
+tap_re '^Test touch access$' 'Test touch access' || say "no Test button"
+sleep 6
+shot 05b-test-touch
+dump 05b-test-touch
+say "text after Test touch access:"; texts 05b-test-touch | tee -a "$LOG"
+say "logcat around the test:"; adb shell logcat -d -t 300 2>/dev/null | grep -iE 'aimbuddy|su |root|inject|shizuku' | tail -25 | tee -a "$LOG"
 tap_re '^Root$' 'route: Root' || say "no Root option"
 sleep 4
 shot 06-route-Root
@@ -93,6 +133,23 @@ say "text nodes after choosing Root:"; texts 06-route-Root | tee -a "$LOG"
 adb shell input keyevent 4; sleep 2
 dump 07-main-again
 say "text nodes back on the main screen:"; texts 07-main-again | tee -a "$LOG"
+
+overlay_frame() {
+  adb shell dumpsys window windows > "$OUT/_windows.txt" 2>/dev/null
+  python3 "$OUT/frame.py" "$PKG" "$OUT/_windows.txt"
+}
+
+enable_assist() {
+  local FRAME L T R B MIDY RIGHTX
+  FRAME=$(overlay_frame)
+  if [ -z "$FRAME" ]; then say "no overlay panel to tap"; return 1; fi
+  set -- $FRAME; L=$1; T=$2; R=$3; B=$4
+  MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 ))
+  say "panel frame=[$FRAME] assist tap=$RIGHTX,$MIDY"
+  adb shell input tap "$RIGHTX" "$MIDY"; sleep 3
+  shot 10-assist-on
+  return 0
+}
 
 start_aim() {
   adb shell am start -n "$PKG/com.aimbuddy.MainActivity" >/dev/null 2>&1; sleep 4
@@ -111,6 +168,8 @@ start_aim() {
   say "overlay windows: $(adb shell dumpsys window windows 2>/dev/null | grep -c 'APPLICATION_OVERLAY' | tr -d '\r')"
   adb shell dumpsys window windows 2>/dev/null | grep -iE 'APPLICATION_OVERLAY|aimbuddy' | head -12 | tee -a "$LOG"
   say "logcat:"; adb shell logcat -d -t 400 2>/dev/null | grep -iE 'aimbuddy|inject|su:|root' | tail -30 | tee -a "$LOG"
+  enable_assist || say "assist switch not tapped"
+  say "panel state after the assist tap: $(overlay_frame)"
   return 0
 }
 
@@ -136,7 +195,7 @@ record() { # $1 seconds, $2 out name
   # raw input events too: if the app injects through uinput or sendevent the touch shows up here
   # with exact coordinates, which beats reading the pointer overlay out of the pixels.
   adb shell "nohup getevent -lt > /sdcard/ge-$2.txt 2>&1 &" >/dev/null 2>&1 || true
-  adb shell screenrecord --time-limit "$1" --bit-rate 8000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
+  adb shell screenrecord --time-limit "$1" --size 540x1170 --bit-rate 4000000 /sdcard/rec.mp4 >/dev/null 2>&1 &
   local p=$!
   sleep $(( $1 + 3 ))
   wait $p 2>/dev/null || true

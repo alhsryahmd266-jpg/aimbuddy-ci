@@ -98,7 +98,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-boot-timeout: 480
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none -writable-system
           script: UITEST_CLIP=1 UITEST_CLIP_FILE=/tmp/uitest/clip.mp4 bash tools/uitest/real.sh
 
       - name: Upload
