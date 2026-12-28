@@ -112,17 +112,17 @@ def touch_point(a, band):
         return cx, ry
 
     def from_profile():
+        # a 1 px white line: bright, and brighter than the pixels 3 px either side,
+        # on nearly every row it crosses
         mid = f[:, 3:-3]
-        dev = np.abs(mid - (f[:, :-6] + f[:, 6:]) / 2.0)
-        colscore = np.median(dev, axis=0)
+        side = np.maximum(f[:, :-6], f[:, 6:])
+        cs = ((mid >= 185) & ((mid - side) >= 15)).mean(axis=0)
         mid2 = f[3:-3, :]
-        dev2 = np.abs(mid2 - (f[:-6, :] + f[6:, :]) / 2.0)
-        rowscore = np.median(dev2, axis=1)
-        cx = int(np.argmax(colscore)) + 3
-        ry = int(np.argmax(rowscore)) + 3
-        if colscore.max() < 8 or rowscore.max() < 8:
+        side2 = np.maximum(f[:-6, :], f[6:, :])
+        rs = ((mid2 >= 185) & ((mid2 - side2) >= 15)).mean(axis=1)
+        if cs.max() < 0.5 or rs.max() < 0.5:
             return None
-        return cx, ry
+        return int(np.argmax(cs)) + 3, int(np.argmax(rs)) + 3
 
     if band and (band[0] > 2 or band[1] > 2 or band[2] < w - 2 or band[3] < h - 2):
         p = from_bars()
@@ -194,8 +194,18 @@ def main():
 
     # ground truth windows: +-0.25 s around a labelled frame
     def gt_at(t):
+        # several targets can share a moment (the clip has C at the crosshair and D far
+        # right at 20-24 s). The aim's job is the nearest target to the aim zone, so when
+        # a moment has more than one, score against the one nearest the frame centre.
         cand = [r for r in gt if abs(r['t'] - t) <= 0.25]
-        return min(cand, key=lambda r: abs(r['t'] - t)) if cand else None
+        if not cand:
+            return None
+        near = min(abs(r['t'] - t) for r in cand)
+        cand = [r for r in cand if abs(r['t'] - t) <= near + 0.02]
+        if len(cand) > 1:
+            cand.sort(key=lambda r: ((r['nbox'][0] + r['nbox'][2]) / 2 - 0.5) ** 2
+                      + ((r['nbox'][1] + r['nbox'][3]) / 2 - 0.5) ** 2)
+        return cand[0]
 
     errs = []
     for f in inj:
