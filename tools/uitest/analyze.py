@@ -48,18 +48,20 @@ def probe(path):
     return w, h, fps
 
 
-def grey_frames(path):
-    """Stream frames as 2-D uint8 arrays."""
+def grey_frames(path, colour=False):
+    """Stream frames as 2-D grey (or 3-D rgb) uint8 arrays."""
     w, h, _ = probe(path)
+    pix = 'rgb24' if colour else 'gray'
     proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', path, '-vsync', '0',
-                             '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+                             '-f', 'rawvideo', '-pix_fmt', pix, '-'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    fb = w * h
+    fb = w * h * (3 if colour else 1)
     while True:
         buf = proc.stdout.read(fb)
         if len(buf) < fb:
             break
-        yield np.frombuffer(buf, dtype=np.uint8).reshape((h, w))
+        a = np.frombuffer(buf, dtype=np.uint8)
+        yield a.reshape((h, w, 3)) if colour else a.reshape((h, w))
     proc.stdout.close()
     proc.wait()
 
@@ -168,11 +170,16 @@ def main():
     gt = load_gt(gt_path, cw, ch, only_clip)
 
     frames = []
-    for i, a in enumerate(grey_frames(rec)):
-        p = touch_point(a, band)
+    for i, a in enumerate(grey_frames(rec, colour=True)):
+        g = a.mean(axis=2).astype(np.uint8)
+        p = touch_point(g, band)
+        r, gg, b = a[:, :, 0].astype(np.int16), a[:, :, 1].astype(np.int16), a[:, :, 2].astype(np.int16)
+        red = int(((r > 170) & (gg < 90) & (b < 90)).sum())
+        blue = int(((b > 150) & (r < 90) & (gg < 90)).sum())
         frames.append({'i': i, 't': round(i / rfps, 3),
                        'touch': list(p) if p else None,
-                       'th': thumb(a)})
+                       'red_px': red, 'blue_px': blue,
+                       'th': thumb(g)})
 
     T = np.array([f.pop('th') for f in frames])
     sim = T @ clip_thumbs.T                      # (rec frames, clip frames)
@@ -285,8 +292,15 @@ def main():
                         'latency_s': round(settled - t0, 3) if settled is not None else None})
 
     window = [f for f in frames if gt_at(f['clip_t'])]
+    # the app's own drawing: a red box round a detection, a blue box round the track
+    det = [f for f in frames if f.get('red_px', 0) > 200]
+    track = [f for f in frames if f.get('blue_px', 0) > 200]
+    gt_frames = [f for f in frames if gt_at(f['clip_t'])]
     res = {
         'recording': {'w': rw, 'h': rh, 'fps': rfps, 'frames': len(frames), 'band': band},
+        'app_drawing': {'frames_with_red_box': len(det), 'frames_with_blue_box': len(track),
+                        'detection_rate_on_gt_frames': round(len([f for f in gt_frames if f.get('red_px', 0) > 200]) / len(gt_frames), 3) if gt_frames else None,
+                        'median_red_px': int(np.median([f.get('red_px', 0) for f in frames])) if frames else 0},
         'clip': {'w': cw, 'h': ch, 'fps': cfps, 'frames': len(clip_thumbs)},
         'frames_with_touch': sum(1 for f in frames if f.get('touch')),
         'injections': len(inj),
@@ -305,8 +319,9 @@ def main():
     }
     with open(out_path, 'w') as f:
         json.dump(res, f)
-    print(json.dumps({k: res[k] for k in ('recording', 'clip', 'frames_with_touch', 'injections',
-                                          'gt_frames_in_recording', 'injection_rate', 'hold', 'handoff')}, indent=1)[:2500])
+    print(json.dumps({k: res[k] for k in ('recording', 'app_drawing', 'clip', 'frames_with_touch',
+                                          'injections', 'gt_frames_in_recording', 'injection_rate',
+                                          'hold', 'handoff')}, indent=1)[:2800])
     print('landing:', json.dumps({k: v for k, v in res['landing'].items() if k != 'per_frame'}))
 
 
