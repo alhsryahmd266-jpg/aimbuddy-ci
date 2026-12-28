@@ -258,8 +258,8 @@ diagnose after-consent
 say "resumed after consent: $(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity || true)"
 
 # --- the panel --------------------------------------------------------------
-# The panel is a small window of its own, drawn over whatever is in front. Find it by its frame,
-# and only fall back to its labels, because a drawn rectangle may carry no text at all.
+# The panel is a small window of its own, drawn over whatever is in front. Find it by its own
+# position in dumpsys: this build prints window geometry as mAttrs={(x,y)(WxH).
 FRAME=""
 for _ in $(seq 1 12); do
   adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
@@ -267,49 +267,34 @@ for _ in $(seq 1 12); do
   [ -n "$FRAME" ] && break
   sleep 2
 done
-if [ -n "$FRAME" ]; then
-  ok "the overlay window is up: frame=[$FRAME]"
-  set -- $FRAME
-  L=$1; T=$2; R=$3; B=$4
-  MIDY=$(( (T + B) / 2 ))
-  RIGHTX=$(( L + (R - L) * 3 / 4 ))
-  LEFTX=$(( L + (R - L) / 4 ))
-  say "panel: left tap at $LEFTX,$MIDY, right tap at $RIGHTX,$MIDY"
-  shot 03-panel
-  dump 03-panel
-  # the right side is the start/stop switch
-  adb shell input tap "$RIGHTX" "$MIDY"; sleep 3
-  shot 04-button-toggled
-  dump 04-button-toggled
-  ok "tapped the start/stop side of the panel"
-  adb shell input tap "$RIGHTX" "$MIDY"; sleep 2
-  shot 04b-button-toggled-back
-  # the left side opens the menu
-  adb shell input tap "$LEFTX" "$MIDY"; sleep 3
-  shot 05-menu
-  dump 05-menu
-  ok "tapped the menu side of the panel"
-else
+if [ -z "$FRAME" ]; then
   fail "no overlay window for $PKG appeared after consent"
   shot 03-panel
   dump 03-panel
   diagnose no-overlay
+  if [ "$FAILS" -eq 0 ]; then exit 0; fi
+  say "SUMMARY: $FAILS step(s) failed"
+  exit 1
 fi
-shot 03-panel-before
-if tap_re "$PANEL_RE" 'overlay panel button'; then
-  sleep 2
-  shot 03-panel
-  dump 03-panel
-  ok "the panel opened"
-else
-  fail "the panel button was not on screen"
-  shot 03-panel
-fi
+ok "the overlay window is up: frame=[$FRAME]"
+set -- $FRAME
+L=$1; T=$2; R=$3; B=$4
+MIDY=$(( (T + B) / 2 ))
+RIGHTX=$(( L + (R - L) * 3 / 4 ))
+LEFTX=$(( L + (R - L) / 4 ))
+say "panel: menu tap at $LEFTX,$MIDY, start/stop tap at $RIGHTX,$MIDY"
 
-# --- menu, appearance page, view mode, readout -------------------------------
-# The menu is a page of the panel, in Arabic on this build even when the Ready screen is English:
-# tabs معلومات / مساعدة التصويب / الشكل, checkboxes including قراءة الأداء (the readout), and the
-# view-mode pair on الشكل.
+# 1. the panel while the assist is running: this is the label-follows-state evidence
+shot 03-panel-running
+dump 03-panel-running
+
+# 2. the menu, which is a page of the panel
+adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+shot 04-menu
+dump 04-menu
+ok "tapped the menu side of the panel"
+
+# 3. appearance page, then the view-mode pair
 dump _last >/dev/null
 if [ -n "$(find_xy 'مساعدة التصويب|Assist|قراءة الأداء|Performance|الشكل|Appearance')" ]; then
   ok "the menu opened"
@@ -319,12 +304,10 @@ if [ -n "$(find_xy 'مساعدة التصويب|Assist|قراءة الأداء|P
 else
   fail "the menu did not open"
 fi
-shot 05-menu-open
-dump 05-menu-open
 if tap_re '^(الشكل|Appearance|Display)$' 'appearance page'; then
   sleep 2
-  shot 06-display
-  dump 06-display
+  shot 05-display
+  dump 05-display
   ok "the appearance page opened"
   for _ in 1 2 3; do
     dump _last >/dev/null
@@ -332,26 +315,35 @@ if tap_re '^(الشكل|Appearance|Display)$' 'appearance page'; then
     adb shell input swipe 540 1600 540 900 300 >/dev/null 2>&1
     sleep 1
   done
-  shot 06-switch-before
-  dump 06-switch-before
+  shot 05-switch-before
+  dump 05-switch-before
   if tap_re 'المنظور|View mode|منظور الشخص الأول|منظور الشخص الثالث|First person|Third person' 'view-mode switch'; then
     sleep 2
-    shot 07-switch-after
-    dump 07-switch-after
+    shot 06-switch-after
+    dump 06-switch-after
     ok "the view-mode switch answered"
   else
     fail "the view-mode pair was not on the appearance page"
-    shot 07-switch-after
-    dump 07-switch-after
+    shot 06-switch-after
+    dump 06-switch-after
   fi
 else
   fail "no appearance page in the menu"
-  shot 06-display
+  shot 05-display
 fi
-# the readout is drawn at the top right of the overlay, so a screenshot is the evidence
-shot 08-readout
-dump 08-readout
-say "readout: $(adb shell dumpsys window windows 2>/dev/null | grep -c APPLICATION_OVERLAY) overlay windows up"
+
+# 4. close the menu and confirm the panel is still running with the same label
+tap_re '^(إغلاق|Close)$' 'close the menu' || true
+sleep 2
+shot 07-panel-after-menu
+dump 07-panel-after-menu
+
+# 5. and now stop it from the panel: the other half of the before/after pair
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 4
+shot 08-button-stopped
+dump 08-button-stopped
+ok "tapped the start/stop side of the panel to stop"
+shot 09-readout-final
 
 # --- what the app said ------------------------------------------------------
 PID=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')
