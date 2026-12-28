@@ -194,8 +194,16 @@ shim_root() {
   adb shell setenforce 0 >/dev/null 2>&1 || true
   adb shell settings put system pointer_location 1 >/dev/null 2>&1 || true
   say "boot_completed: $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')  selinux: $(adb shell getenforce 2>/dev/null | tr -d '\r')"
-  say "remount: $(adb remount 2>&1 | tr -d '\r' | tr '\n' ' ')"
-  say "system rw: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1; touch /system/xbin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  # a real remount of the dm device, not the overlayfs that adb remount builds on top of
+  # /data: an overlay upper on /data is nosuid, so a setuid su there never becomes root.
+  say "real remount: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1' | tr -d '\r' | tr '\n' ' ')"
+  say "system mount: $(adb shell 'mount | grep -E " /system " ' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  if ! adb shell 'touch /system/xbin/.rwtest 2>/dev/null && rm -f /system/xbin/.rwtest' >/dev/null 2>&1; then
+    say "real remount did not take, falling back to adb remount (overlayfs)"
+    say "remount: $(adb remount 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  fi
+  say "system mount now: $(adb shell 'mount | grep -E " /system " ' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "system rw: $(adb shell 'touch /system/xbin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
   adb shell 'rm -f /system/xbin/.rwtest 2>/dev/null' >/dev/null 2>&1 || true
   # The app looks for su the way a Magisk phone has it: a real su binary on PATH
   # (/system/bin), executable by an app, taking "su -c cmd" and "su 0 cmd" and answering
