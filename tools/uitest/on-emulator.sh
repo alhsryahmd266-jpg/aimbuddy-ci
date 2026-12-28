@@ -342,7 +342,18 @@ dump 07-panel-after-menu
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 4
 shot 08-button-stopped
 dump 08-button-stopped
-ok "tapped the start/stop side of the panel to stop"
+say "tapped the start/stop side of the panel to stop"
+# Stopping should leave the panel on screen, grey and reading تشغيل, so the aim can be started
+# again without leaving the game. A clean app screen here means the panel went away instead.
+adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
+AFTER=$(overlay_frame)
+if [ -n "$AFTER" ]; then
+  ok "the panel stayed up after stopping: frame=[$AFTER] - it should be grey and read تشغيل"
+  shot 09-panel-after-stop
+  dump 09-panel-after-stop
+else
+  fail "the panel disappeared when the assist stopped; it should stay grey over the screen reading تشغيل"
+fi
 shot 09-readout-final
 
 # --- what the app said ------------------------------------------------------
