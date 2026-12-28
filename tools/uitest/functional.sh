@@ -117,51 +117,43 @@ snap 02-running-b
 RUN_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
 ok "started; running state captured twice, four seconds apart (02-running-a/b), $RUN_OVERLAYS overlay windows"
 
-adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
 FRAME=$(overlay_frame)
 if [ -z "$FRAME" ]; then fail "no overlay window to tap"; else
   set -- $FRAME; L=$1; T=$2; R=$3; B=$4
   MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
-  say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY toggle tap=$RIGHTX,$MIDY"
+  say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY stop tap=$RIGHTX,$MIDY"
+fi
 
-  # --- the drawer, while it is running ------------------------------------
-  adb shell input tap "$LEFTX" "$MIDY"; sleep 4
-  adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
-  shot 04-drawer-open
-  OPEN_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
-  DFRAME=$(overlay_frame)
-  say "drawer: $OPEN_OVERLAYS overlay windows, biggest frame=[${DFRAME:-none}]"
-  if [ -z "$DFRAME" ] || [ "$DFRAME" = "$FRAME" ]; then
-    fail "the drawer did not open: the biggest overlay window is still the panel"
-  else
-    ok "the drawer opened: $OPEN_OVERLAYS overlay windows, drawer frame=[$DFRAME]"
-    set -- $DFRAME; DL=$1; DT=$2; DR=$3; DB=$4
-    DW=$((DR - DL)); DH=$((DB - DT))
-    say "drawer size ${DW}x${DH}"
-    # a checkbox: Performance readout, about 57% down and near the left edge
-    CBX=$(( DL + DW * 9 / 100 )); CBY=$(( DT + DH * 57 / 100 ))
-    adb shell input tap "$CBX" "$CBY"; sleep 2
-    shot 05-drawer-toggle-tapped
-    say "tapped the Performance readout checkbox at $CBX,$CBY"
-    # the box-thickness slider: about 87% down, dragged from the middle to the right
-    SLY=$(( DT + DH * 87 / 100 )); SLX1=$(( DL + DW * 50 / 100 )); SLX2=$(( DL + DW * 88 / 100 ))
-    adb shell input swipe "$SLX1" "$SLY" "$SLX2" "$SLY" 500; sleep 2
-    shot 06-drawer-slider-dragged
-    say "dragged the thickness slider from $SLX1,$SLY to $SLX2,$SLY"
-    # Close: bottom left of the drawer
-    CLX=$(( DL + DW * 26 / 100 )); CLY=$(( DT + DH * 96 / 100 ))
-    adb shell input tap "$CLX" "$CLY"; sleep 3
-    adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
-    shot 07-drawer-after-close
-    CLOSED_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
-    say "tapped Close at $CLX,$CLY; overlay windows now $CLOSED_OVERLAYS (were $OPEN_OVERLAYS open, $RUN_OVERLAYS running)"
-    if [ "$CLOSED_OVERLAYS" -lt "$OPEN_OVERLAYS" ]; then
-      ok "Close closed the drawer"
-    else
-      fail "Close did not close the drawer: still $CLOSED_OVERLAYS overlay windows"
-    fi
-  fi
+# --- the drawer, while it is running ----------------------------------------
+# Coordinates come from the drawer screenshot of run 52315087329 on this image
+# (1080x2340): the drawer is drawn inside the app's own window, so it has no
+# frame of its own to read - the points below were measured on that screenshot.
+DX_CHECK=266   # checkbox column
+DY_TOGGLE=1012 # Performance readout row
+DY_SLIDER=1314 # box thickness track
+SX1=390; SX2=800
+CX=402; CY=1454 # Close
+adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+shot 04-drawer-open
+ok "tapped the menu side of the panel; drawer screenshot captured (04-drawer-open.png)"
 
+adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
+shot 05-toggle-off
+adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
+shot 05-toggle-on
+say "tapped the Performance readout checkbox twice at $DX_CHECK,$DY_TOGGLE"
+
+adb shell input swipe "$SX1" "$DY_SLIDER" "$SX2" "$DY_SLIDER" 600; sleep 2
+shot 06-slider-dragged
+say "dragged the box-thickness slider from $SX1,$DY_SLIDER to $SX2,$DY_SLIDER"
+
+adb shell input tap "$CX" "$CY"; sleep 3
+shot 07-after-close
+adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
+CLOSED_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
+say "tapped Close at $CX,$CY; overlay windows now $CLOSED_OVERLAYS (running: $RUN_OVERLAYS)"
+
+if [ -n "$FRAME" ]; then
   # --- stop it, from the panel --------------------------------------------
   adb shell input tap "$RIGHTX" "$MIDY"; sleep 5
   snap 08-stopped-a
