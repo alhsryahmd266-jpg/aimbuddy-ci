@@ -180,135 +180,78 @@ tap_re '^(Start|ابدأ)$' 'start' || fail "no start button"
 wait_re 'Start now|السماح|Allow' 20 && tap_re 'Start now|السماح|Allow' 'screen-capture consent' || say "no consent dialog"
 sleep 6
 snap 02-running-a
-sleep 4
+sleep 3
 snap 02-running-b
-ok "started; running state captured twice, four seconds apart (02-running-a/b)"
-
+ok "started; running state captured twice (02-running-a/b)"
 FRAME=$(overlay_frame)
-if [ -z "$FRAME" ]; then fail "no overlay window to tap"; exit 1; fi
+[ -z "$FRAME" ] && { fail "no overlay window to tap"; exit 1; }
 set -- $FRAME; L=$1; T=$2; R=$3; B=$4
 MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
-say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY state-control tap=$RIGHTX,$MIDY"
+say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY panel-switch tap=$RIGHTX,$MIDY"
 
-# --- 1. pause in place ------------------------------------------------------
+# --- 1. aim off, then open the drawer: panel and checkbox in one frame ------
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
-snap 03-paused-a
+snap 03-aim-off
+PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/03-aim-off-projection.txt")
+[ "$PROJ" -ge 1 ] && ok "aim off with the capture session still open" || fail "aim off closed the capture session"
+say "threads that stopped:"; comm -23 <(threads 02-running-a) <(threads 03-aim-off) | sed 's/^/  - /' | tee -a "$LOG"
+
+adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+shot 04-drawer-aim-off
+say "drawer open with the aim off: 04-drawer-aim-off.png (panel and checkbox in the same frame)"
+adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
+CLOSE_XY=$(btn_center blue); say "Close found at [${CLOSE_XY:-none}]"; [ -z "$CLOSE_XY" ] && CLOSE_XY="402 1454"
+
+# --- 2. tap the panel while the drawer is open ------------------------------
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 1
+shot 05-drawer-aim-on
 sleep 4
-snap 03-paused-b
-PAUSED_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/03-paused-a-projection.txt")
-if [ "$PAUSED_PROJ" -ge 1 ]; then
-  ok "pause kept the capture session open (TYPE_SCREEN_CAPTURE still listed)"
+snap 05b-after-panel-tap
+PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/05b-after-panel-tap-projection.txt")
+[ "$PROJ" -ge 1 ] && ok "panel tap from the drawer kept the capture session open" || fail "panel tap from the drawer closed the capture session"
+say "threads that came back:"; comm -13 <(threads 03-aim-off) <(threads 05b-after-panel-tap) | sed 's/^/  + /' | tee -a "$LOG"
+if [ "$(cat "$OUT/05b-after-panel-tap-activity.txt")" = "$LAUNCHER" ]; then
+  ok "panel tap from the drawer did not launch the app ($(cat "$OUT/05b-after-panel-tap-activity.txt"))"
 else
-  fail "pause closed the capture session - it should pause in place"
+  fail "panel tap from the drawer changed the resumed activity to $(cat "$OUT/05b-after-panel-tap-activity.txt")"
 fi
-say "threads that stopped with the pause:"
-comm -23 <(threads 02-running-a) <(threads 03-paused-a) | sed 's/^/  - /' | tee -a "$LOG"
-say "threads still alive: $(threads 03-paused-a | tr '\n' ' ')"
-if [ "$(md5sum < "$OUT/03-paused-a.png")" = "$(md5sum < "$OUT/03-paused-b.png")" ]; then
-  ok "paused: the readout is frozen (two screenshots four seconds apart are identical)"
-else
-  say "paused: the two screenshots differ - the readout is still updating"
-fi
-if [ "$(cat "$OUT/03-paused-a-activity.txt")" = "$LAUNCHER" ]; then
-  ok "paused: the app was not launched (resumed activity unchanged: $(cat "$OUT/03-paused-a-activity.txt"))"
-else
-  fail "paused: the resumed activity changed to $(cat "$OUT/03-paused-a-activity.txt")"
-fi
+dump _last; [ -n "$(find_xy 'Start now|السماح|Allow')" ] && fail "a consent dialog appeared" || ok "no consent dialog after the panel tap"
 
-# --- 2. resume from the panel ----------------------------------------------
-adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
-snap 04-resumed-a
+# --- 3. tap it again: both must go back together ---------------------------
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 1
+shot 06-drawer-aim-off-again
 sleep 3
-snap 04-resumed-b
-sleep 6
-snap 04-resumed-c
-sleep 6
-snap 04-resumed-d
-RESUMED_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/04-resumed-a-projection.txt")
-[ "$RESUMED_PROJ" -ge 1 ] && ok "resumed: capture session still open" || fail "resumed: capture session is gone"
-say "threads that came back with the resume:"
-comm -13 <(threads 03-paused-a) <(threads 04-resumed-a) | sed 's/^/  + /' | tee -a "$LOG"
-if [ "$(cat "$OUT/04-resumed-a-activity.txt")" = "$LAUNCHER" ]; then
-  ok "resumed: the app was not launched (resumed activity unchanged)"
-else
-  fail "resumed: the resumed activity changed to $(cat "$OUT/04-resumed-a-activity.txt") - the panel launched the app"
-fi
-dump _last
-if [ -n "$(find_xy 'Start now|السماح|Allow')" ]; then
-  fail "resumed: a capture-consent dialog is on screen"
-else
-  ok "resumed: no consent dialog"
-fi
-if [ "$(md5sum < "$OUT/04-resumed-a.png")" = "$(md5sum < "$OUT/04-resumed-b.png")" ]; then
-  say "resumed: the two screenshots are identical - the readout looks frozen, check the threads above"
-else
-  ok "resumed: the readout is updating again"
-fi
+snap 06b-aim-off-again
+PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/06b-aim-off-again-projection.txt")
+[ "$PROJ" -ge 1 ] && ok "second panel tap kept the capture session open" || fail "second panel tap closed the capture session"
+say "threads that stopped again:"; comm -23 <(threads 05b-after-panel-tap) <(threads 06b-aim-off-again) | sed 's/^/  - /' | tee -a "$LOG"
 
-# --- 3. the drawer, while running ------------------------------------------
-if ! alive; then recover; snap 04-after-recovery; fi
-adb shell input tap "$LEFTX" "$MIDY"; sleep 3
-shot 05-drawer-running
-say "menu tapped while running; drawer screenshot 05-drawer-running.png"
-adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
-CLOSE_XY=$(btn_center blue)
-say "Close button found by colour at [${CLOSE_XY:-none}]"
-if [ -z "$CLOSE_XY" ]; then CLOSE_XY="402 1454"; say "falling back to the last known Close point $CLOSE_XY"; fi
+# --- 4. Close the drawer, then turn the aim back on from the panel ---------
 adb shell input tap $CLOSE_XY; sleep 3
-shot 06-after-close-running
-if [ "$(cat "$OUT/04-resumed-a-activity.txt")" = "$LAUNCHER" ]; then
-  ok "drawer step: no app launch while the drawer was open"
-fi
-
-# --- 4. the drawer, while paused -------------------------------------------
-if ! alive; then recover; snap 06b-after-recovery; fi
+shot 07-drawer-closed
+say "tapped Close at $CLOSE_XY; drawer closed screenshot 07-drawer-closed.png"
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
-snap 07-paused-again
-adb shell input tap "$LEFTX" "$MIDY"; sleep 3
-shot 08-drawer-paused
-say "menu tapped while paused; drawer screenshot 08-drawer-paused.png"
-adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
-CLOSE_XY2=$(btn_center blue)
-say "Close button found by colour at [${CLOSE_XY2:-none}]"
-[ -z "$CLOSE_XY2" ] && CLOSE_XY2="$CLOSE_XY"
-adb shell input tap $CLOSE_XY2; sleep 3
-shot 09-after-close-paused
-PAUSED2_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/07-paused-again-projection.txt")
-[ "$PAUSED2_PROJ" -ge 1 ] && ok "second pause kept the capture session open" || fail "second pause closed the capture session"
-if [ "$(cat "$OUT/07-paused-again-activity.txt")" = "$LAUNCHER" ]; then
-  ok "no app launch while paused with the drawer open"
-else
-  fail "the app was launched while paused: $(cat "$OUT/07-paused-again-activity.txt")"
-fi
+snap 08-running-again
+PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/08-running-again-projection.txt")
+[ "$PROJ" -ge 1 ] && ok "aim back on from the panel, capture session open" || fail "aim back on: capture session gone"
 
-# --- 5. resume from paused, the one he hit ---------------------------------
-adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
-snap 10-resumed-from-paused
-if [ "$(cat "$OUT/10-resumed-from-paused-activity.txt")" = "$LAUNCHER" ]; then
-  ok "after the pause the panel resumed the aim without launching the app"
-else
-  fail "after the pause the panel launched the app: $(cat "$OUT/10-resumed-from-paused-activity.txt")"
-fi
-say "threads that came back after the pause:"
-comm -13 <(threads 07-paused-again) <(threads 10-resumed-from-paused) | sed 's/^/  + /' | tee -a "$LOG"
-
-# --- 6. the drawer's own controls ------------------------------------------
-adb shell input tap "$LEFTX" "$MIDY"; sleep 3
-shot 11-drawer-controls
-DX_CHECK=266; DY_TOGGLE=1012; DY_SLIDER=1314; SX1=390; SX2=800
-adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
-shot 12-toggle-tap1
-adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
-shot 13-toggle-tap2
-say "tapped the Performance readout checkbox twice at $DX_CHECK,$DY_TOGGLE"
-adb shell input swipe "$SX1" "$DY_SLIDER" "$SX2" "$DY_SLIDER" 600; sleep 2
-shot 14-slider-dragged
-say "dragged the box-thickness slider from $SX1,$DY_SLIDER to $SX2,$DY_SLIDER"
-adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
-CLOSE_XY3=$(btn_center blue); [ -z "$CLOSE_XY3" ] && CLOSE_XY3="$CLOSE_XY"
-adb shell input tap $CLOSE_XY3; sleep 3
-shot 15-after-close-controls
-say "tapped Close at $CLOSE_XY3"
-
+# --- 5. death watch: one minute, a snapshot every ten seconds ---------------
+if ! alive; then fail "the app process was already gone before the watch"; recover; fi
+t=0
+while [ "$t" -lt 60 ]; do
+  sleep 10; t=$((t + 10))
+  if alive; then
+    say "watch +${t}s: alive, capture=$(grep -c 'TYPE_SCREEN_CAPTURE' <(adb shell dumpsys media_projection 2>/dev/null)) $(cat "$OUT/08-running-again-activity.txt" | head -1 | cut -c1-80)"
+  else
+    fail "the app process died ${t}s into the watch"
+    crash_tail | tee -a "$LOG"
+    say "activity at death: $(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity | sed 's/^ *//')"
+    break
+  fi
+done
+[ "$t" -ge 60 ] && ok "the app stayed alive for the whole 60s watch"
+snap 09-end
+adb shell dumpsys dropbox --print data_app_crash 2>/dev/null | tail -60 > "$OUT/dropbox-crash.txt"
+say "dropbox crash tail: $(wc -l < "$OUT/dropbox-crash.txt") lines"
 say "SUMMARY: $FAILS step(s) failed"
 exit 0
