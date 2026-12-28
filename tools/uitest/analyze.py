@@ -16,7 +16,10 @@ How the clip time is read: the recording is matched frame by frame against the
 clip's own frames (64x36 grey thumbprints, normalised correlation), so a paused,
 looping or late-starting player does not shift the ground truth.
 
-Usage: analyze.py REC.mp4 CLIP.mp4 GROUNDTRUTH.csv OUT.json
+Usage: analyze.py REC.mp4 CLIP.mp4 GROUNDTRUTH.csv OUT.json [CLIP_NAME]
+
+CLIP_NAME picks one clip's rows out of a ground-truth file that covers several
+(the hand-drawn real-clip file has a `clip` column).
 """
 import csv
 import json
@@ -131,12 +134,14 @@ def touch_point(a, band):
     return from_profile()
 
 
-def load_gt(path, clip_w, clip_h):
+def load_gt(path, clip_w, clip_h, only_clip=None):
     rows = []
     with open(path, newline='', encoding='utf-8') as f:
         lines = [ln for ln in f if not ln.lstrip().startswith('#')]
     rdr = csv.DictReader(lines)
     for r in rdr:
+        if only_clip and r.get('clip') and r['clip'] != only_clip:
+            continue
         if 'nx1' in r and r.get('nx1'):
             nx1, ny1, nx2, ny2 = (float(r['nx1']), float(r['ny1']), float(r['nx2']), float(r['ny2']))
         else:
@@ -152,6 +157,7 @@ def load_gt(path, clip_w, clip_h):
 
 def main():
     rec, clip, gt_path, out_path = sys.argv[1:5]
+    only_clip = sys.argv[5] if len(sys.argv) > 5 else None
     rw, rh, rfps = probe(rec)
     cw, ch, cfps = probe(clip)
     band = find_band(rec)
@@ -159,7 +165,7 @@ def main():
     clip_thumbs = np.array([thumb(a) for a in grey_frames(clip)])
     clip_t = np.arange(len(clip_thumbs)) / cfps
 
-    gt = load_gt(gt_path, cw, ch)
+    gt = load_gt(gt_path, cw, ch, only_clip)
 
     frames = []
     for i, a in enumerate(grey_frames(rec)):
