@@ -204,9 +204,9 @@ shim_root() {
     adb shell "cp -f /data/local/tmp/su $dst 2>/dev/null; chown root:shell $dst 2>/dev/null; chmod 4755 $dst 2>/dev/null" >/dev/null 2>&1 || true
   done
   say "su paths now: $(adb shell 'ls -l /system/bin/su /system/xbin/su 2>&1' | tr -d '\r' | tr '\n' ' ')"
-  say "su -v: $(adb shell 'su -v' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-  say "su -c id after the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-  say "su 0 id after the shim: $(adb shell 'su 0 id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "su -v: $(timeout 20 adb shell 'su -v' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "su -c id after the shim: $(timeout 20 adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  say "su 0 id after the shim: $(timeout 20 adb shell 'su 0 id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
 }
 
 play_clip() { # $1 remote path, $2 label
