@@ -336,6 +336,28 @@ shot 04-main-screen
 dump 04-main-screen
 say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
 
+# hook mode: the QA build can be told to publish the exact helper start line and to accept a
+# helper that adb root started. Nothing about the helper itself changes.
+if [ "${UITEST_HOOK:-0}" = "1" ]; then
+  say "=== hook mode: start the helper as adb root, then let the app use it"
+  adb shell am force-stop "$PKG" >/dev/null 2>&1 || true
+  adb shell am start -n "$PKG/com.aimbuddy.MainActivity" --ez rig_helper 1 2>&1 | tail -2 | tee -a "$LOG"
+  sleep 8
+  say "RigHelper log: $(adb shell 'logcat -d -s RigHelper:* 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
+  CMDLINE=$(adb shell "cat /sdcard/Android/data/$PKG/files/rig_helper_cmd.txt 2>/dev/null" | tr -d '\r')
+  say "rig_helper_cmd.txt: $CMDLINE"
+  if [ -n "$CMDLINE" ]; then
+    adb shell "nohup $CMDLINE > /data/local/tmp/helper.log 2>&1 &" >/dev/null 2>&1 || true
+    sleep 6
+    say "helper log: $(adb shell 'cat /data/local/tmp/helper.log 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
+    say "helper process: $(adb shell 'ps -A 2>/dev/null | grep -iE "aim|helper" ' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+  else
+    say "no helper command published by the app"
+  fi
+  say "RigHelper log after the start: $(adb shell 'logcat -d -s RigHelper:* 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
+  adb shell input keyevent 4; sleep 2
+fi
+
 goto_touch_access || say "could not open Touch access"
 ROUTE_OK=0
 if [ "${UITEST_ROOT:-0}" = "1" ]; then
