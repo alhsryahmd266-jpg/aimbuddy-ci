@@ -156,6 +156,29 @@ for block in re.split(r'\n  Window #', text):
 PY2
 }
 
+# --- Shizuku: the assist will not start without a touch route -----------------
+# On an emulator there is no Shizuku app and no root, so the Ready screen says
+# "Touch access: Not set up" and pressing Start leaves no panel behind. Shizuku's own documented
+# adb path fixes that: install, open once, start the server with its start.sh.
+SHIZUKU="${UITEST_SHIZUKU:-$OUT/shizuku.apk}"
+if [ -f "$SHIZUKU" ]; then
+  adb install -r -g "$SHIZUKU" 2>&1 | tail -2 | tee -a "$LOG"
+  adb shell am start -n moe.shizuku.privileged.api/.MainActivity >/dev/null 2>&1 || true
+  sleep 6
+  adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+  sleep 1
+  say "shizuku start.sh: $(adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh 2>&1 | tr '\n' ' ')"
+  sleep 4
+  if adb shell ps -A 2>/dev/null | grep -qi shizuku; then
+    ok "the Shizuku server is running"
+    say "shizuku processes: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr '\n' ';')"
+  else
+    fail "the Shizuku server did not start (no shizuku process)"
+  fi
+else
+  say "no Shizuku APK at $SHIZUKU - running without a touch route"
+fi
+
 # --- install and launch -----------------------------------------------------
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 if ! adb install -r -g "$APK" 2>&1 | tee -a "$LOG" | grep -q "Success"; then
@@ -174,6 +197,28 @@ shot 01-launch
 RESUMED=$(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i 'ResumedActivity' || true)
 say "resumed: $RESUMED"
 echo "$RESUMED" | grep -q "$PKG" && ok "the app is in front" || fail "the app is not in front after launch"
+
+# --- touch access: pick Shizuku, so the assist has a route --------------------
+if tap_re 'Touch access|الوصول إلى اللمس' 'touch access row'; then
+  sleep 2
+  shot 01b-touch-access
+  dump 01b-touch-access
+  tap_re '^Shizuku$' 'Shizuku route' || true
+  sleep 2
+  shot 01c-touch-route
+  dump 01c-touch-route
+  # Shizuku asks the app for permission in its own dialog
+  tap_re '^(Allow|Allow all the time|السماح|السماح دائماً|Grant|OK)$' 'Shizuku permission' || true
+  sleep 2
+  shot 01d-after-allow
+  dump 01d-after-allow
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 1
+else
+  say "no Touch access row on the Ready screen"
+fi
+shot 01e-ready
+dump 01e-ready
 
 # --- consent, then start ----------------------------------------------------
 # The panel does not draw until the screen-capture consent is answered.
