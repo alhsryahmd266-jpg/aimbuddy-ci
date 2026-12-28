@@ -71,6 +71,20 @@ jobs:
           curl -fL --retry 3 -o /tmp/uitest/app.apk "$URL"
           ls -lh /tmp/uitest/app.apk
 
+      - name: Fetch Shizuku
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL=$(gh api "repos/RikkaApps/Shizuku/releases/latest" --jq '[.assets[] | select(.name | test("\\.apk$"))][0].browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            echo "::error::no Shizuku .apk on the latest release of RikkaApps/Shizuku"
+            exit 1
+          fi
+          echo "Shizuku: $URL"
+          curl -fL --retry 3 -o /tmp/uitest/shizuku.apk "$URL"
+          ls -lh /tmp/uitest/shizuku.apk
+
       - name: Check the APK carries x86_64 code
         run: |
           set -euo pipefail
