@@ -288,73 +288,60 @@ say "panel: menu tap at $LEFTX,$MIDY, start/stop tap at $RIGHTX,$MIDY"
 shot 03-panel-running
 dump 03-panel-running
 
-# 2. the menu, which is a page of the panel
+# 2. the menu, which is a page of the panel. It is drawn, not a view tree, so its tabs cannot be
+# tapped by label - the screenshot is the evidence that it opens.
 adb shell input tap "$LEFTX" "$MIDY"; sleep 3
 shot 04-menu
 dump 04-menu
+adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
+say "menu: $(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt" 2>/dev/null || echo 0) overlay windows while the menu is open"
 ok "tapped the menu side of the panel"
-
-# 3. appearance page, then the view-mode pair
-dump _last >/dev/null
-if [ -n "$(find_xy 'مساعدة التصويب|Assist|قراءة الأداء|Performance|الشكل|Appearance')" ]; then
-  ok "the menu opened"
-  if [ -n "$(find_xy 'قراءة الأداء|Performance')" ]; then
-    ok "the menu has the readout checkbox"
-  fi
-else
-  fail "the menu did not open"
-fi
-if tap_re '^(الشكل|Appearance|Display)$' 'appearance page'; then
-  sleep 2
-  shot 05-display
-  dump 05-display
-  ok "the appearance page opened"
-  for _ in 1 2 3; do
-    dump _last >/dev/null
-    [ -n "$(find_xy 'المنظور|View mode|منظور الشخص')" ] && break
-    adb shell input swipe 540 1600 540 900 300 >/dev/null 2>&1
-    sleep 1
-  done
-  shot 05-switch-before
-  dump 05-switch-before
-  if tap_re 'المنظور|View mode|منظور الشخص الأول|منظور الشخص الثالث|First person|Third person' 'view-mode switch'; then
-    sleep 2
-    shot 06-switch-after
-    dump 06-switch-after
-    ok "the view-mode switch answered"
-  else
-    fail "the view-mode pair was not on the appearance page"
-    shot 06-switch-after
-    dump 06-switch-after
-  fi
-else
-  fail "no appearance page in the menu"
-  shot 05-display
-fi
-
-# 4. close the menu and confirm the panel is still running with the same label
-tap_re '^(إغلاق|Close)$' 'close the menu' || true
+adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
 sleep 2
-shot 07-panel-after-menu
-dump 07-panel-after-menu
+shot 05-panel-after-menu
+dump 05-panel-after-menu
 
-# 5. and now stop it from the panel: the other half of the before/after pair
+# 3. stop it from the panel: the other half of the before/after pair
 adb shell input tap "$RIGHTX" "$MIDY"; sleep 4
-shot 08-button-stopped
-dump 08-button-stopped
+shot 06-button-stopped
+dump 06-button-stopped
 say "tapped the start/stop side of the panel to stop"
-# Stopping should leave the panel on screen, grey and reading تشغيل, so the aim can be started
-# again without leaving the game. A clean app screen here means the panel went away instead.
 adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
 AFTER=$(overlay_frame)
 if [ -n "$AFTER" ]; then
   ok "the panel stayed up after stopping: frame=[$AFTER] - it should be grey and read تشغيل"
-  shot 09-panel-after-stop
-  dump 09-panel-after-stop
+  shot 07-panel-after-stop
+  dump 07-panel-after-stop
 else
   fail "the panel disappeared when the assist stopped; it should stay grey over the screen reading تشغيل"
 fi
-shot 09-readout-final
+
+# 4. the view mode, from the app's own Settings screen, which does have a view tree
+if tap_re '^(Settings|الإعدادات)$' 'Settings row'; then
+  sleep 2
+  shot 08-settings
+  dump 08-settings
+  for _ in 1 2 3 4; do
+    dump _last >/dev/null
+    [ -n "$(find_xy 'View mode|المنظور')" ] && break
+    adb shell input swipe 540 1600 540 900 300 >/dev/null 2>&1
+    sleep 1
+  done
+  shot 09-switch-before
+  dump 09-switch-before
+  if tap_re 'View mode|المنظور|First person|Third person|منظور الشخص الأول|منظور الشخص الثالث' 'view-mode switch'; then
+    sleep 2
+    shot 10-switch-after
+    dump 10-switch-after
+    ok "the view-mode switch answered"
+  else
+    fail "the view-mode pair was not on the Settings screen"
+    shot 10-switch-after
+    dump 10-switch-after
+  fi
+else
+  fail "no Settings row on the app screen"
+fi
 
 # --- what the app said ------------------------------------------------------
 PID=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')
