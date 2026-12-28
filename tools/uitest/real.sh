@@ -64,16 +64,23 @@ say "selinux: $(adb shell getenforce | tr -d '\r')"
 
 # Shizuku, started from adb as the shell user
 adb install -r -g "$SZK" 2>&1 | tail -1 | tee -a "$LOG"
-adb shell am start -n moe.shizuku.privileged.api/.MainActivity >/dev/null 2>&1
-sleep 6
+say "shizuku packages: $(adb shell pm list packages 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
+adb shell monkey -p moe.shizuku.privileged.api -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+sleep 8
 shot 01-shizuku-app
-adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh > "$OUT/01-shizuku-start.txt" 2>&1
-say "shizuku start output: $(tr -d '\r' < "$OUT/01-shizuku-start.txt" | tr '\n' ' ' | cut -c1-400)"
+say "shizuku data dir: $(adb shell ls -la /sdcard/Android/data/moe.shizuku.privileged.api/ 2>&1 | tr -d '\r' | tr '\n' ' ')"
+if [ -f /dev/null ]; then :; fi
+if adb shell test -f /sdcard/Android/data/moe.shizuku.privileged.api/start.sh; then
+  adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh > "$OUT/01-shizuku-start.txt" 2>&1
+  say "shizuku start output: $(tr -d '\r' < "$OUT/01-shizuku-start.txt" | tr '\n' ' ' | cut -c1-300)"
+else
+  say "no start.sh in the shizuku data dir yet"
+fi
 sleep 5
 say "shizuku processes: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
 shot 02-shizuku-started
 
-# the aim app and its Touch access screen
+# the aim app: it opens on the Models screen, so get past it first
 adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
 PKG=$(unzip -p "$APK" resources.arsc 2>/dev/null | strings -e l | grep -m1 -o 'com\.aimbuddy[a-z0-9._]*' || true)
 say "package: $PKG"
@@ -85,23 +92,33 @@ shot 03-app-home
 dump 03-app-home
 say "text nodes on the app home:"; texts 03-app-home | tee -a "$LOG"
 
+# Models screen -> main screen
+tap_re '^Done$' 'Done (leave the Models screen)' || say "no Done button"
+sleep 3
+shot 04-main-screen
+dump 04-main-screen
+say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
+
 tap_re 'Touch access' 'touch access row' || say "no Touch access row found"
 sleep 3
-shot 04-touch-access
-dump 04-touch-access
-say "text nodes on the Touch access screen:"; texts 04-touch-access | tee -a "$LOG"
+shot 05-touch-access
+dump 05-touch-access
+say "text nodes on the Touch access screen:"; texts 05-touch-access | tee -a "$LOG"
 
-# if the screen offers Shizuku, take it and watch what happens
-if tap_re 'Shizuku' 'Shizuku option'; then
-  sleep 4
-  shot 05-shizuku-option
-  dump 05-shizuku-option
-  say "text nodes after choosing Shizuku:"; texts 05-shizuku-option | tee -a "$LOG"
-  tap_re '^(Allow|Allow all the time|OK|Grant|موافق|السماح)$' 'Shizuku permission' || say "no permission dialog"
-  sleep 3
-  shot 06-after-permission
-  dump 06-after-permission
-  say "text nodes after the permission dialog:"; texts 06-after-permission | tee -a "$LOG"
-fi
+# try each route the screen offers, and record what happens
+for opt in 'Shizuku' 'Root' 'ADB' 'Wireless'; do
+  if tap_re "^$opt" "route: $opt"; then
+    sleep 4
+    shot "06-route-$opt"
+    dump "06-route-$opt"
+    say "text nodes after choosing $opt:"; texts "06-route-$opt" | tee -a "$LOG"
+    tap_re '^(Allow|Allow all the time|OK|Grant|Start|موافق|السماح|تفعيل)$' "permission for $opt" || say "no permission dialog for $opt"
+    sleep 3
+    shot "07-after-$opt"
+    dump "07-after-$opt"
+    say "text nodes after the $opt permission:"; texts "07-after-$opt" | tee -a "$LOG"
+    break
+  fi
+done
 shot 07-end
 say "SUMMARY: done"
