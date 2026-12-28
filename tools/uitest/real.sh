@@ -155,11 +155,13 @@ goto_touch_access() {
 # tap the app's own Test button and print its verdict; returns 0 when the app says it has a route
 test_touch() {
   local tag="$1"
+  adb shell 'rm -f /data/local/tmp/su.log' >/dev/null 2>&1 || true
   tap_re '^Test touch access$' "Test touch access ($tag)" || { say "no Test button ($tag)"; return 1; }
   sleep 6
   shot "05b-test-touch-$tag"
   dump "05b-test-touch-$tag"
   say "text after Test touch access ($tag):"; texts "05b-test-touch-$tag" | tee -a "$LOG"
+  say "su.log after the test ($tag): $(timeout 20 adb shell 'cat /data/local/tmp/su.log 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
   say "avc denials ($tag): $(adb shell 'dmesg 2>/dev/null | grep -i "avc:" | tail -6' | tr -d '\r' | tr '\n' ' ')"
   if texts "05b-test-touch-$tag" | grep -qi 'No route was available'; then
     say "verdict ($tag): NO ROUTE"
