@@ -40,6 +40,8 @@ def probe(path):
         a, b = parts[2].split('/')
         if float(b):
             fps = float(a) / float(b)
+    if not (1 <= fps <= 120):
+        fps = FPS
     return w, h, fps
 
 
@@ -48,7 +50,7 @@ def grey_frames(path):
     w, h, _ = probe(path)
     proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', path, '-vsync', '0',
                              '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
-                            stdout=subprocess.PIPE)
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     fb = w * h
     while True:
         buf = proc.stdout.read(fb)
@@ -85,33 +87,48 @@ def find_band(path):
 
 
 def touch_point(a, band):
-    """(x, y) of the pointer overlay cross, or None."""
+    """(x, y) of the pointer overlay cross, or None.
+
+    The overlay draws a full-width row and a full-height column at the last touch.
+    Outside the video band those lines are the only bright thing in an otherwise
+    black bar, which makes them unambiguous. When the video fills the frame we fall
+    back to a profile: a line pixel is much brighter than the pixels 3 px either side
+    of it, on every row it crosses.
+    """
     h, w = a.shape
     f = a.astype(np.int16)
-    if band:
+
+    def from_bars():
         x0, y0, x1, y1 = band
-        # rows just inside the band's top edge: only the vertical line lights them up
-        top = f[y0:min(y0 + 6, h), :]
-        bot = f[max(y1 - 6, 0):y1, :]
-        left = f[:, x0:min(x0 + 6, w)]
-        right = f[:, max(x1 - 6, 0):x1]
-        colscore = np.concatenate([top, bot]).max(axis=0)
-        rowscore = np.concatenate([left, right], axis=1).max(axis=1)
-        cx = int(np.argmax(colscore))
-        ry = int(np.argmax(rowscore))
-        okx = colscore[cx] > 60
-        oky = rowscore[ry] > 60
-    else:
-        okx = oky = False
-    if not (okx and oky):
-        # whole-frame fallback: a row/column that is brighter than both its neighbours
-        d = np.abs(np.diff(f.astype(np.int16), axis=0)).mean(axis=1)
-        ry = int(np.argmax(d))
-        d2 = np.abs(np.diff(f.astype(np.int16), axis=1)).mean(axis=0)
-        cx = int(np.argmax(d2))
-        if d[ry] < 6 or d2[cx] < 6:
+        rows = list(range(max(0, y0 - 12), max(0, y0 - 1))) + list(range(y1 + 1, min(h, y1 + 12)))
+        cols = list(range(max(0, x0 - 12), max(0, x0 - 1))) + list(range(x1 + 1, min(w, x1 + 12)))
+        if len(rows) < 4 or len(cols) < 4:
             return None
-    return cx, ry
+        colscore = f[rows, :].max(axis=0)
+        rowscore = f[:, cols].max(axis=1)
+        cx, ry = int(np.argmax(colscore)), int(np.argmax(rowscore))
+        if colscore[cx] < 70 or rowscore[ry] < 70:
+            return None
+        return cx, ry
+
+    def from_profile():
+        mid = f[:, 3:-3]
+        dev = np.abs(mid - (f[:, :-6] + f[:, 6:]) / 2.0)
+        colscore = np.median(dev, axis=0)
+        mid2 = f[3:-3, :]
+        dev2 = np.abs(mid2 - (f[:-6, :] + f[6:, :]) / 2.0)
+        rowscore = np.median(dev2, axis=1)
+        cx = int(np.argmax(colscore)) + 3
+        ry = int(np.argmax(rowscore)) + 3
+        if colscore.max() < 8 or rowscore.max() < 8:
+            return None
+        return cx, ry
+
+    if band and (band[0] > 2 or band[1] > 2 or band[2] < w - 2 or band[3] < h - 2):
+        p = from_bars()
+        if p:
+            return p
+    return from_profile()
 
 
 def load_gt(path, clip_w, clip_h):
