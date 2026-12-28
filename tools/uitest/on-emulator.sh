@@ -330,25 +330,28 @@ else
   say "WARN: tapping the stopped panel did not bring the app to the front - see 07b-restarted"
 fi
 
-# 5. the view mode, from the app's own Settings screen. The pair sits at the very top of that
-# page, so scroll all the way up first or the labels are clipped to a few pixels.
+# 5. the view mode, from the app's own Settings screen. The pair sits in the game-camera section
+# further down that page, below the overlay toggles, so scroll down until it is on screen.
 if tap_re '^(Settings|الإعدادات)$' 'Settings row'; then
   sleep 2
   shot 08-settings
   dump 08-settings
-  for _ in 1 2 3; do
-    adb shell input swipe 540 700 540 1900 300 >/dev/null 2>&1
+  FOUND=0
+  for _ in 1 2 3 4 5 6 7 8; do
+    dump _last >/dev/null
+    if [ -n "$(find_xy 'Third person|منظور الشخص الثالث')" ]; then FOUND=1; break; fi
+    adb shell input swipe 540 1600 540 900 300 >/dev/null 2>&1
     sleep 1
   done
   shot 09-switch-before
   dump 09-switch-before
-  if tap_re 'Third person|منظور الشخص الثالث' 'third person'; then
+  if [ "$FOUND" = 1 ] && tap_re 'Third person|منظور الشخص الثالث' 'third person'; then
     sleep 2
     shot 10-switch-third
     dump 10-switch-third
     ok "tapped Third person"
   else
-    fail "the Third person option was not on the Settings screen"
+    fail "the Third person option was not found on the Settings screen"
   fi
   if tap_re 'First person|منظور الشخص الأول' 'first person'; then
     sleep 2
@@ -356,7 +359,7 @@ if tap_re '^(Settings|الإعدادات)$' 'Settings row'; then
     dump 11-switch-first
     ok "tapped First person"
   else
-    fail "the First person option was not on the Settings screen"
+    fail "the First person option was not found on the Settings screen"
   fi
 else
   fail "no Settings row on the app screen"
