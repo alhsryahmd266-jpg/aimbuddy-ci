@@ -86,6 +86,9 @@ PY
 # Centre of a solid coloured button on the last screenshot: blue (Close) or a wide red one
 # (Stop AimBuddy). The drawer is redrawn between builds, so its buttons are found by colour.
 btn_center() {
+  # A drawer button, and only a drawer button. The Close button is a wide, flat blue bar in the
+  # lower part of the screen; the app's own Start control is a big blue circle, so a shape test
+  # keeps a "close the drawer" tap from ever landing on it.
   python3 - "$OUT/_btn.png" "$1" <<'PY'
 import sys
 from PIL import Image
@@ -115,8 +118,9 @@ while y < H:
             c += rows[y][0]
             xmin = min(xmin, rows[y][1]); xmax = max(xmax, rows[y][2])
             y += 1
-        w = xmax - xmin
-        if kind == 'red' and w < 250: continue
+        w = xmax - xmin; h = y - y0
+        if h > 130 or w < 250 or w / max(h, 1) < 2.5: continue
+        if (y0 + y) // 2 < H // 2: continue
         if best is None or c > best[0]: best = (c, xmin, y0, xmax, y - 1)
     else:
         y += 1
@@ -197,7 +201,7 @@ say "cold start: tapped the panel at ${COLD_TAP_AT} ms after launch; screenshot 
 # put it back the way we found it
 adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
 COLD_CLOSE=$(btn_center blue)
-if [ -n "$COLD_CLOSE" ]; then adb shell input tap $COLD_CLOSE; say "cold start: drawer was open, closed it at $COLD_CLOSE"; sleep 2; else adb shell input tap 130 253; sleep 2; fi
+if [ -n "$COLD_CLOSE" ]; then adb shell input tap $COLD_CLOSE; say "cold start: drawer was open, closed it at $COLD_CLOSE"; sleep 2; else say "cold start: no drawer button found, nothing tapped"; fi
 shot 01c-after-cold-tap
 adb logcat -d 2>/dev/null | grep -iE 'ANR in|not responding|Input dispatching timed out' | tail -10 > "$OUT/01d-anr.txt"
 say "cold start: ANR lines: $(wc -l < "$OUT/01d-anr.txt")"
@@ -228,7 +232,7 @@ adb shell input tap 538 265; sleep 2
 shot 05-aim-assist-tab
 say "drawer open on the Aim assist tab: 05-aim-assist-tab.png (panel and aim switch in one frame)"
 adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
-CLOSE_XY=$(btn_center blue); say "Close found at [${CLOSE_XY:-none}]"; [ -z "$CLOSE_XY" ] && CLOSE_XY="403 1499"
+CLOSE_XY=$(btn_center blue); say "Close found at [${CLOSE_XY:-none}]"
 
 # --- 2. tap the panel three times, a screenshot after each -------------------
 i=1
@@ -243,7 +247,7 @@ while [ "$i" -le 3 ]; do
 done
 
 # --- 3. Close, then watch the process --------------------------------------
-adb shell input tap $CLOSE_XY; sleep 3
+if [ -n "$CLOSE_XY" ]; then adb shell input tap $CLOSE_XY; sleep 3; else say "skipped Close: no drawer button found"; fi
 shot 09-drawer-closed
 say "tapped Close at $CLOSE_XY"
 if ! alive; then fail "the app process is gone before the watch"; crash_tail | tee -a "$LOG"; fi
