@@ -1,0 +1,81 @@
+name: real
+
+# Real-swipe rig. A userdebug emulator at his phone's geometry (1080x2340, 440 dpi, API 30),
+# root from adb, Shizuku started from adb, so the app's touch route can actually be set up and
+# its swipes become real injections instead of a "Not set up" row.
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: 'APK URL (blank: newest x86_64 QA asset in aim-models)'
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/real.yml'
+      - 'tools/uitest/real.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  rig:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_URL: ${{ inputs.apk_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/uitest
+          URL="${INPUT_URL:-}"
+          if [ -z "$URL" ]; then
+            URL=$(gh api "repos/${{ github.repository_owner }}/aim-models/releases?per_page=30" --jq \
+              '[ .[] | select(any(.assets[]?; .name | test("x86_64"; "i"))) ][0] | (.assets | map(select(.name | test("x86_64"; "i"))))[0].browser_download_url')
+          fi
+          echo "APK URL: $URL"
+          curl -fL --retry 3 -o /tmp/uitest/app.apk "$URL"
+          ls -lh /tmp/uitest/app.apk
+
+      - name: Fetch Shizuku
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          URL=$(gh api "repos/RikkaApps/Shizuku/releases/latest" --jq '[.assets[] | select(.name | test("\\.apk$"))][0].browser_download_url')
+          curl -fL --retry 3 -o /tmp/uitest/shizuku.apk "$URL"
+          ls -lh /tmp/uitest/shizuku.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTION+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+
+      - name: Boot the rig and probe the touch route
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-boot-timeout: 480
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
+          script: bash tools/uitest/real.sh
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-out
+          path: /tmp/uitest/
+          if-no-files-found: warn
