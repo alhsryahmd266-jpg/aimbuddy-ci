@@ -9,6 +9,10 @@ on:
       apk_url:
         description: 'APK URL (blank: newest x86_64 QA asset in aim-models)'
         required: false
+      mode:
+        description: 'rig | root (root = install a real su and let the app judge the root route)'
+        required: false
+        default: 'rig'
       real_clip:
         description: 'Real clip asset name in aim-rig-assets (real1_rig.mp4 | real2_rig.mp4 | real3_rig.mp4 | none)'
         required: false
@@ -94,7 +98,7 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 480
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none -writable-system -memory 8192 -skin 1080x2400
-          script: UITEST_CLIP=1 UITEST_CLIP_FILE=/tmp/uitest/clip.mp4 bash tools/uitest/real.sh
+          script: UITEST_CLIP=1 UITEST_CLIP_FILE=/tmp/uitest/clip.mp4 UITEST_ROOT=${{ inputs.mode == 'root' && '1' || '0' }} bash tools/uitest/real.sh
 
       - name: Upload
         if: always()

@@ -330,7 +330,23 @@ say "text nodes on the main screen:"; texts 04-main-screen | tee -a "$LOG"
 
 goto_touch_access || say "could not open Touch access"
 ROUTE_OK=0
-if test_touch stock; then
+if [ "${UITEST_ROOT:-0}" = "1" ]; then
+  # root-probe check: install a real su, then ask the app whether it can see it
+  say "=== root-probe mode: install a su an app can execute, then let the app judge it"
+  test_touch stock || true
+  shim_root
+  goto_touch_access || say "could not reopen Touch access after the shim"
+  tap_re '^Root$' 'route: Root' || say "no Root option"
+  sleep 3
+  if test_touch root_after_shim; then ROUTE_OK=1; fi
+  say "su.log after the root probe: $(timeout 20 adb shell 'cat /data/local/tmp/su.log 2>/dev/null | tail -20' 2>&1 | tr -d '\r' | tr '\n' '|')"
+  say "RootShell tag after the root probe: $(timeout 20 adb shell 'logcat -d -s RootShell:* 2>/dev/null | tail -25' 2>&1 | tr -d '\r' | tr '\n' '|')"
+  say "route available: $ROUTE_OK"
+  shot 06-route-final
+  dump 06-route-final
+  say "text nodes after the root probe:"; texts 06-route-final | tee -a "$LOG"
+  adb shell input keyevent 4; sleep 2
+elif test_touch stock; then
   say "the stock image's su is enough for this build"
   tap_re '^Root$' 'route: Root' || say "no Root option"
   ROUTE_OK=1
