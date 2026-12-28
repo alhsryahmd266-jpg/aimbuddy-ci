@@ -316,7 +316,19 @@ else
   fail "the panel disappeared when the assist stopped; it should stay grey over the screen reading تشغيل"
 fi
 
-# 4. the view mode, from the app's own Settings screen, which does have a view tree
+# 4. and start it again from the same panel: it should go green and read إيقاف
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 4
+shot 07b-restarted
+dump 07b-restarted
+adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
+AGAIN=$(overlay_frame)
+if [ -n "$AGAIN" ]; then
+  ok "the panel started the assist again: frame=[$AGAIN] - it should be green and read إيقاف"
+else
+  fail "tapping the stopped panel did not start the assist again (no overlay window)"
+fi
+
+# 5. the view mode, from the app's own Settings screen, which does have a view tree
 if tap_re '^(Settings|الإعدادات)$' 'Settings row'; then
   sleep 2
   shot 08-settings
