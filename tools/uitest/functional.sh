@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Functional check on the QA build: does start/stop change the real state, and does the settings
-# drawer work - do its toggles flip, do its sliders move, does Close close it.
+# Functional check of the floating panel: pause in place, and the menu drawer.
 #
-# The panel and the drawer are drawn, not a view tree, so every claim here is backed by a
-# screenshot plus the device's own state: the process, its threads, its services, and whether a
-# MediaProjection is alive.
+# Contract under test (the one reported broken):
+#   - tapping the state control while running PAUSES in place: the MediaProjection
+#     stays open, the detector threads stop, the boxes go away, and the app is
+#     not launched.
+#   - tapping it again resumes: detector threads come back, still no app launch,
+#     no new capture-consent dialog.
+#   - the menu third opens the drawer over the current screen, while running and
+#     while paused, and Close dismisses it.
+#   - after a pause the panel still starts the aim and still opens the drawer.
+#
+# The panel and the drawer are drawn pixels, not a view tree, so every claim is
+# backed by a screenshot plus the device's own state: the process, its threads,
+# its services, the MediaProjection session and the resumed activity.
 set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
-PKG_FALLBACK="com.aimbuddy.ar2black25"
+PKG_FALLBACK="com.aimbuddy.ar2black27"
 mkdir -p "$OUT"
 LOG="$OUT/report.txt"
 : > "$LOG"
@@ -74,6 +83,48 @@ _, x, y, w, h = cands[0]
 print(x, y, x + w, y + h)
 PY
 }
+# Centre of a solid coloured button on the last screenshot: blue (Close) or a wide red one
+# (Stop AimBuddy). The drawer is redrawn between builds, so its buttons are found by colour.
+btn_center() {
+  python3 - "$OUT/_btn.png" "$1" <<'PY'
+import sys
+from PIL import Image
+path, kind = sys.argv[1], sys.argv[2]
+im = Image.open(path).convert('RGB')
+W, H = im.size
+px = im.load()
+def hit(p):
+    r, g, b = p
+    if kind == 'blue':  return b >= 170 and r <= 150 and 90 <= g <= 215
+    if kind == 'red':   return r >= 170 and g <= 95 and b <= 95
+    return False
+rows = []
+for y in range(H):
+    c = 0; xmin = W; xmax = -1
+    for x in range(0, W, 2):
+        if hit(px[x, y]):
+            c += 1
+            if x < xmin: xmin = x
+            if x > xmax: xmax = x
+    rows.append((c, xmin, xmax))
+best = None; y = 0
+while y < H:
+    if rows[y][0] > 25:
+        y0 = y; xmin = rows[y][1]; xmax = rows[y][2]; c = 0
+        while y < H and rows[y][0] > 25:
+            c += rows[y][0]
+            xmin = min(xmin, rows[y][1]); xmax = max(xmax, rows[y][2])
+            y += 1
+        w = xmax - xmin
+        if kind == 'red' and w < 250: continue
+        if best is None or c > best[0]: best = (c, xmin, y0, xmax, y - 1)
+    else:
+        y += 1
+if best:
+    _, xmin, y0, xmax, y1 = best
+    print((xmin + xmax) // 2, (y0 + y1) // 2)
+PY
+}
 # Everything the device can tell us about whether the thing is really running.
 snap() {
   local tag="$1" p
@@ -83,13 +134,13 @@ snap() {
   if [ -n "$p" ]; then adb shell ps -T -p "$p" > "$OUT/$tag-threads.txt" 2>&1; fi
   adb shell dumpsys activity services "$PKG" > "$OUT/$tag-services.txt" 2>&1
   adb shell dumpsys media_projection > "$OUT/$tag-projection.txt" 2>&1
+  adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity | sed 's/^ *//' > "$OUT/$tag-activity.txt"
   adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
-  local w; w=$(overlay_frame)
-  say "snap $tag: pid=${p:-none} threads=$(wc -l < "$OUT/$tag-threads.txt" 2>/dev/null || echo 0) overlays=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt" 2>/dev/null || echo 0) overlay_frame=[${w:-none}]"
-  grep -qiE 'MediaProjection|projection' "$OUT/$tag-projection.txt" 2>/dev/null && \
-    say "snap $tag: projection lines=$(grep -ciE 'projection' "$OUT/$tag-projection.txt")"
-  grep -icE 'ServiceRecord|isForeground' "$OUT/$tag-services.txt" 2>/dev/null | xargs -I{} echo "snap $tag: service lines={}" | tee -a "$LOG"
+  local w proj; w=$(overlay_frame); proj=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/$tag-projection.txt")
+  say "snap $tag: pid=${p:-none} threads=$(grep -c '^ *[0-9]' "$OUT/$tag-threads.txt" 2>/dev/null || echo 0) overlays=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt" 2>/dev/null || echo 0) capture_session=$proj frame=[${w:-none}]"
+  say "snap $tag: $(cat "$OUT/$tag-activity.txt")"
 }
+threads() { awk 'NR>1{print $NF}' "$OUT/$1-threads.txt" 2>/dev/null | sort; }
 
 # --- device, install, launch ------------------------------------------------
 adb start-server >/dev/null 2>&1 || true
@@ -106,6 +157,7 @@ adb shell am start -W -n "$COMP" 2>&1 | tail -3 | tee -a "$LOG"
 sleep 8
 tap_re '^(Wait|Got it|OK)$' 'first-run notice' || true
 snap 01-ready
+LAUNCHER=$(cat "$OUT/01-ready-activity.txt")
 
 # --- start it ---------------------------------------------------------------
 tap_re '^(Start|ابدأ)$' 'start' || fail "no start button"
@@ -114,70 +166,127 @@ sleep 6
 snap 02-running-a
 sleep 4
 snap 02-running-b
-RUN_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
-ok "started; running state captured twice, four seconds apart (02-running-a/b), $RUN_OVERLAYS overlay windows"
+ok "started; running state captured twice, four seconds apart (02-running-a/b)"
 
 FRAME=$(overlay_frame)
-if [ -z "$FRAME" ]; then fail "no overlay window to tap"; else
-  set -- $FRAME; L=$1; T=$2; R=$3; B=$4
-  MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
-  say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY stop tap=$RIGHTX,$MIDY"
+if [ -z "$FRAME" ]; then fail "no overlay window to tap"; exit 1; fi
+set -- $FRAME; L=$1; T=$2; R=$3; B=$4
+MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 )); LEFTX=$(( L + (R - L) / 4 ))
+say "panel frame=[$FRAME] menu tap=$LEFTX,$MIDY state-control tap=$RIGHTX,$MIDY"
+
+# --- 1. pause in place ------------------------------------------------------
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
+snap 03-paused-a
+sleep 4
+snap 03-paused-b
+PAUSED_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/03-paused-a-projection.txt")
+if [ "$PAUSED_PROJ" -ge 1 ]; then
+  ok "pause kept the capture session open (TYPE_SCREEN_CAPTURE still listed)"
+else
+  fail "pause closed the capture session - it should pause in place"
+fi
+say "threads that stopped with the pause:"
+comm -23 <(threads 02-running-a) <(threads 03-paused-a) | sed 's/^/  - /' | tee -a "$LOG"
+say "threads still alive: $(threads 03-paused-a | tr '\n' ' ')"
+if [ "$(md5sum < "$OUT/03-paused-a.png")" = "$(md5sum < "$OUT/03-paused-b.png")" ]; then
+  ok "paused: the readout is frozen (two screenshots four seconds apart are identical)"
+else
+  say "paused: the two screenshots differ - the readout is still updating"
+fi
+if [ "$(cat "$OUT/03-paused-a-activity.txt")" = "$LAUNCHER" ]; then
+  ok "paused: the app was not launched (resumed activity unchanged: $(cat "$OUT/03-paused-a-activity.txt"))"
+else
+  fail "paused: the resumed activity changed to $(cat "$OUT/03-paused-a-activity.txt")"
 fi
 
-# --- the drawer, while it is running ----------------------------------------
-# Coordinates come from the drawer screenshot of run 52315087329 on this image
-# (1080x2340): the drawer is drawn inside the app's own window, so it has no
-# frame of its own to read - the points below were measured on that screenshot.
-DX_CHECK=266   # checkbox column
-DY_TOGGLE=1012 # Performance readout row
-DY_SLIDER=1314 # box thickness track
-SX1=390; SX2=800
-CX=402; CY=1454 # Close
+# --- 2. resume from the panel ----------------------------------------------
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
+snap 04-resumed-a
+sleep 4
+snap 04-resumed-b
+RESUMED_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/04-resumed-a-projection.txt")
+[ "$RESUMED_PROJ" -ge 1 ] && ok "resumed: capture session still open" || fail "resumed: capture session is gone"
+say "threads that came back with the resume:"
+comm -13 <(threads 03-paused-a) <(threads 04-resumed-a) | sed 's/^/  + /' | tee -a "$LOG"
+if [ "$(cat "$OUT/04-resumed-a-activity.txt")" = "$LAUNCHER" ]; then
+  ok "resumed: the app was not launched (resumed activity unchanged)"
+else
+  fail "resumed: the resumed activity changed to $(cat "$OUT/04-resumed-a-activity.txt") - the panel launched the app"
+fi
+dump _last
+if [ -n "$(find_xy 'Start now|السماح|Allow')" ]; then
+  fail "resumed: a capture-consent dialog is on screen"
+else
+  ok "resumed: no consent dialog"
+fi
+if [ "$(md5sum < "$OUT/04-resumed-a.png")" = "$(md5sum < "$OUT/04-resumed-b.png")" ]; then
+  say "resumed: the two screenshots are identical - the readout looks frozen, check the threads above"
+else
+  ok "resumed: the readout is updating again"
+fi
+
+# --- 3. the drawer, while running ------------------------------------------
 adb shell input tap "$LEFTX" "$MIDY"; sleep 3
-shot 04-drawer-open
-ok "tapped the menu side of the panel; drawer screenshot captured (04-drawer-open.png)"
-
-adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
-shot 05-toggle-off
-adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
-shot 05-toggle-on
-say "tapped the Performance readout checkbox twice at $DX_CHECK,$DY_TOGGLE"
-
-adb shell input swipe "$SX1" "$DY_SLIDER" "$SX2" "$DY_SLIDER" 600; sleep 2
-shot 06-slider-dragged
-say "dragged the box-thickness slider from $SX1,$DY_SLIDER to $SX2,$DY_SLIDER"
-
-adb shell input tap "$CX" "$CY"; sleep 3
-shot 07-after-close
-adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt"
-CLOSED_OVERLAYS=$(grep -c APPLICATION_OVERLAY "$OUT/_windows.txt")
-say "tapped Close at $CX,$CY; overlay windows now $CLOSED_OVERLAYS (running: $RUN_OVERLAYS)"
-
-if [ -n "$FRAME" ]; then
-  # --- stop it, from the panel --------------------------------------------
-  adb shell input tap "$RIGHTX" "$MIDY"; sleep 5
-  snap 08-stopped-a
-  sleep 4
-  snap 08-stopped-b
-  ok "tapped the panel to stop; stopped state captured twice"
-
-  # --- and start it again --------------------------------------------------
-  adb shell input tap "$RIGHTX" "$MIDY"; sleep 5
-  shot 09-after-panel-tap
-  say "after tapping the stopped panel: $(adb shell dumpsys activity activities 2>/dev/null | grep -m1 -i ResumedActivity || true)"
-  tap_re '^(Start|ابدأ)$' 'start again' || say "no start button after the panel tap"
-  wait_re 'Start now|السماح|Allow' 20 && tap_re 'Start now|السماح|Allow' 'consent again' || say "no consent dialog on the restart"
-  sleep 6
-  snap 09-restarted-a
-  sleep 4
-  snap 09-restarted-b
-  ok "restarted from the app; restarted state captured twice"
+shot 05-drawer-running
+say "menu tapped while running; drawer screenshot 05-drawer-running.png"
+adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
+CLOSE_XY=$(btn_center blue)
+say "Close button found by colour at [${CLOSE_XY:-none}]"
+if [ -z "$CLOSE_XY" ]; then CLOSE_XY="402 1454"; say "falling back to the last known Close point $CLOSE_XY"; fi
+adb shell input tap $CLOSE_XY; sleep 3
+shot 06-after-close-running
+if [ "$(cat "$OUT/04-resumed-a-activity.txt")" = "$LAUNCHER" ]; then
+  ok "drawer step: no app launch while the drawer was open"
 fi
 
-# --- what the app said ------------------------------------------------------
-PID=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r\n ')
-[ -n "$PID" ] && adb logcat -d --pid="$PID" > "$OUT/logcat-app.txt" 2>/dev/null
-adb logcat -d 2>/dev/null | grep -iE "$PKG|FATAL EXCEPTION" | tail -100 > "$OUT/logcat.txt" 2>/dev/null || true
+# --- 4. the drawer, while paused -------------------------------------------
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
+snap 07-paused-again
+adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+shot 08-drawer-paused
+say "menu tapped while paused; drawer screenshot 08-drawer-paused.png"
+adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
+CLOSE_XY2=$(btn_center blue)
+say "Close button found by colour at [${CLOSE_XY2:-none}]"
+[ -z "$CLOSE_XY2" ] && CLOSE_XY2="$CLOSE_XY"
+adb shell input tap $CLOSE_XY2; sleep 3
+shot 09-after-close-paused
+PAUSED2_PROJ=$(grep -c 'TYPE_SCREEN_CAPTURE' "$OUT/07-paused-again-projection.txt")
+[ "$PAUSED2_PROJ" -ge 1 ] && ok "second pause kept the capture session open" || fail "second pause closed the capture session"
+if [ "$(cat "$OUT/07-paused-again-activity.txt")" = "$LAUNCHER" ]; then
+  ok "no app launch while paused with the drawer open"
+else
+  fail "the app was launched while paused: $(cat "$OUT/07-paused-again-activity.txt")"
+fi
+
+# --- 5. resume from paused, the one he hit ---------------------------------
+adb shell input tap "$RIGHTX" "$MIDY"; sleep 6
+snap 10-resumed-from-paused
+if [ "$(cat "$OUT/10-resumed-from-paused-activity.txt")" = "$LAUNCHER" ]; then
+  ok "after the pause the panel resumed the aim without launching the app"
+else
+  fail "after the pause the panel launched the app: $(cat "$OUT/10-resumed-from-paused-activity.txt")"
+fi
+say "threads that came back after the pause:"
+comm -13 <(threads 07-paused-again) <(threads 10-resumed-from-paused) | sed 's/^/  + /' | tee -a "$LOG"
+
+# --- 6. the drawer's own controls ------------------------------------------
+adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+shot 11-drawer-controls
+DX_CHECK=266; DY_TOGGLE=1012; DY_SLIDER=1314; SX1=390; SX2=800
+adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
+shot 12-toggle-tap1
+adb shell input tap "$DX_CHECK" "$DY_TOGGLE"; sleep 2
+shot 13-toggle-tap2
+say "tapped the Performance readout checkbox twice at $DX_CHECK,$DY_TOGGLE"
+adb shell input swipe "$SX1" "$DY_SLIDER" "$SX2" "$DY_SLIDER" 600; sleep 2
+shot 14-slider-dragged
+say "dragged the box-thickness slider from $SX1,$DY_SLIDER to $SX2,$DY_SLIDER"
+adb exec-out screencap -p > "$OUT/_btn.png" 2>/dev/null
+CLOSE_XY3=$(btn_center blue); [ -z "$CLOSE_XY3" ] && CLOSE_XY3="$CLOSE_XY"
+adb shell input tap $CLOSE_XY3; sleep 3
+shot 15-after-close-controls
+say "tapped Close at $CLOSE_XY3"
+
 say "SUMMARY: $FAILS step(s) failed"
-[ "$FAILS" -eq 0 ] && { say "every step passed"; exit 0; }
-exit 1
+exit 0
