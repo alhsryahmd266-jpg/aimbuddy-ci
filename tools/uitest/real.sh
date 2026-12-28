@@ -252,6 +252,16 @@ shizuku_probe() {
   shot 13b-shizuku-after
 }
 
+collect_app_logs() { # $1 tag
+  say "app logs ($1):"
+  adb shell logcat -d 2>/dev/null | grep -iE 'swipe|inject|motion|aimbuddy|RootShell|Shizuku' | tail -200 > "$OUT/app-$1.log"
+  say "  logcat lines kept: $(wc -l < "$OUT/app-$1.log" 2>/dev/null || echo 0)"
+  say "  files dir: $(adb shell "ls -la /sdcard/Android/data/$PKG/files/ 2>&1" | tr -d '\r' | tr '\n' ' ')"
+  for f in $(adb shell "ls /sdcard/Android/data/$PKG/files/* 2>/dev/null" | tr -d '\r'); do
+    adb pull "$f" "$OUT/" 2>&1 | tail -1 | tee -a "$LOG"
+  done
+}
+
 play_clip() { # $1 remote path, $2 label
   adb shell am force-stop com.android.gallery3d >/dev/null 2>&1 || true
   adb shell am start -a android.intent.action.VIEW -d "file://$1" -t video/mp4 >/dev/null 2>&1
