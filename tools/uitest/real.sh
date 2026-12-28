@@ -211,6 +211,28 @@ shim_root() {
   say "su 0 id after the shim: $(timeout 20 adb shell 'su 0 id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
 }
 
+shizuku_probe() {
+  say "--- shizuku probe"
+  adb install -r -g "$OUT/shizuku.apk" 2>&1 | tail -1 | tee -a "$LOG"
+  adb shell pm grant moe.shizuku.privileged.api android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1 || true
+  adb shell monkey -p moe.shizuku.privileged.api -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  sleep 10
+  shot 13-shizuku-home
+  dump 13-shizuku-home
+  say "shizuku screen:"; texts 13-shizuku-home | tee -a "$LOG"
+  say "shizuku data dir: $(adb shell 'ls -la /sdcard/Android/data/moe.shizuku.privileged.api/ 2>&1' | tr -d '\r' | tr '\n' ' ')"
+  if adb shell test -f /sdcard/Android/data/moe.shizuku.privileged.api/start.sh; then
+    adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh > "$OUT/13-shizuku-start.txt" 2>&1
+    say "shizuku start output: $(tr -d '\r' < "$OUT/13-shizuku-start.txt" | tr '\n' ' ' | cut -c1-400)"
+  else
+    say "no start.sh in the shizuku data dir"
+  fi
+  sleep 6
+  say "shizuku process: $(adb shell ps -A 2>/dev/null | grep -i shizuku | tr -d '\r' | tr '\n' ' ')"
+  say "shizuku screen after the start attempt:"; dump 13b-shizuku-after; texts 13b-shizuku-after | tee -a "$LOG"
+  shot 13b-shizuku-after
+}
+
 play_clip() { # $1 remote path, $2 label
   adb shell am force-stop com.android.gallery3d >/dev/null 2>&1 || true
   adb shell am start -a android.intent.action.VIEW -d "file://$1" -t video/mp4 >/dev/null 2>&1
@@ -279,7 +301,15 @@ if test_touch stock; then
 else
   shim_root
   goto_touch_access || say "could not reopen Touch access after the shim"
-  test_touch shim || say "still no route after the shim"
+  if ! test_touch shim; then
+    say "still no route after the shim; the app never exec'd su (su.log is empty), so try its other route"
+    shizuku_probe
+    goto_touch_access || say "could not reopen Touch access for the shizuku route"
+    tap_re '^Shizuku$' 'route: Shizuku' || say "no Shizuku option"
+    sleep 3
+    test_touch shizuku || say "no route through shizuku either"
+    tap_re '^(Allow|Allow all the time|OK|Grant)$' 'shizuku grant dialog' || say "no shizuku grant dialog"
+  fi
 fi
 
 tap_re '^Root$' 'route: Root' || say "no Root option"
