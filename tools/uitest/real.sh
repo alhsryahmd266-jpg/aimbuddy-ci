@@ -40,6 +40,16 @@ _, x, y, w, h = cands[0]
 print(x, y, x + w, y + h)
 PYEOF
 HERE="$(cd "$(dirname "$0")" && pwd)"
+cat > "$OUT/panelcolor.py" <<'PYEOF'
+import sys
+from PIL import Image
+# the panel is green while aim assist is on and grey while it is off
+path, x0, y0, x1, y1 = sys.argv[1], *[int(v) for v in sys.argv[2:6]]
+im = Image.open(path).convert('RGB').crop((x0, y0, x1, y1))
+px = list(im.getdata())
+green = sum(1 for r, g, b in px if g > r + 25 and g > b + 25)
+print(1 if green > len(px) * 0.05 else 0)
+PYEOF
 LOG="$OUT/report.txt"; : > "$LOG"
 say() { echo "$@" | tee -a "$LOG"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; say "screenshot $1.png $(stat -c%s "$OUT/$1.png" 2>/dev/null || echo 0) bytes"; }
@@ -101,15 +111,25 @@ panel_coupling() {
   return 0
 }
 
-enable_assist() {
-  local FRAME L T R B MIDY RIGHTX
+enable_assist() { # leave the panel green (aim assist on), whatever state it starts in
+  local FRAME L T R B MIDY RIGHTX state i
   FRAME=$(overlay_frame)
   if [ -z "$FRAME" ]; then say "no overlay panel to tap"; return 1; fi
   set -- $FRAME; L=$1; T=$2; R=$3; B=$4
   MIDY=$(( (T + B) / 2 )); RIGHTX=$(( L + (R - L) * 3 / 4 ))
   say "panel frame=[$FRAME] assist tap=$RIGHTX,$MIDY"
-  adb shell input tap "$RIGHTX" "$MIDY"; sleep 3
-  shot 10-assist-on
+  i=0
+  while [ "$i" -lt 3 ]; do
+    adb exec-out screencap -p > "$OUT/_panel.png" 2>/dev/null
+    state=$(python3 "$OUT/panelcolor.py" "$OUT/_panel.png" "$L" "$T" "$R" "$B" 2>/dev/null || echo 0)
+    if [ "$state" = "1" ]; then say "panel is green: aim assist on"; return 0; fi
+    say "panel is not green (attempt $((i + 1))): tapping the switch"
+    adb shell input tap "$RIGHTX" "$MIDY"; sleep 3
+    i=$((i + 1))
+  done
+  adb exec-out screencap -p > "$OUT/_panel.png" 2>/dev/null
+  state=$(python3 "$OUT/panelcolor.py" "$OUT/_panel.png" "$L" "$T" "$R" "$B" 2>/dev/null || echo 0)
+  say "panel green after the taps: $state"
   return 0
 }
 
