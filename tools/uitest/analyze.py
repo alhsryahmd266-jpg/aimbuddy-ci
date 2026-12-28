@@ -149,7 +149,7 @@ def load_gt(path, clip_w, clip_h, only_clip=None):
             h = float(r.get('H') or clip_h)
             nx1, ny1 = float(r['x1']) / w, float(r['y1']) / h
             nx2, ny2 = float(r['x2']) / w, float(r['y2']) / h
-        rows.append({'t': float(r['time_s']), 'target': r.get('target', 'T'),
+        rows.append({'t': float(r.get('time_s') or r['t_s']), 'target': r.get('target', 'T'),
                      'nbox': (nx1, ny1, nx2, ny2)})
     rows.sort(key=lambda r: r['t'])
     return rows

@@ -89,17 +89,42 @@ adb shell setenforce 0 >/dev/null 2>&1 || true
 say "selinux after setenforce 0: $(adb shell getenforce | tr -d '\r')"
 say "su -c id from shell before the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
 # The image ships AOSP su, which only takes a uid/gid: "su -c cmd" answers
-# "invalid uid/gid '-c'". Root apps on a Magisk phone call "su -c cmd", so give the
-# image a su that behaves like Magisk's: a setuid copy of sh (sh -c cmd == su -c cmd).
-say "remount: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1' | tr -d '\r' | tr '\n' ' ')"
+# "invalid uid/gid '-c'", and the app's own root probe then says "Root: Not available".
+# A Magisk phone's su takes -c, which is what the app is written for. So give this image a
+# su that behaves the same: a setuid copy of sh (sh -c cmd == su -c cmd). /system is behind
+# dm-verity on API 30, so turn verification off, reboot, and remount before writing.
+say "verity: $(adb shell 'avbctl disable-verification' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+adb disable-verity 2>&1 | tr -d '\r' | tee -a "$LOG" || true
+adb reboot >/dev/null 2>&1 || true
+sleep 10
+adb wait-for-device
+t=0
+while [ "$t" -lt 180 ]; do
+  [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+  sleep 3; t=$((t + 3))
+done
+say "boot_completed after the verity reboot: $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+adb root >/dev/null 2>&1 || true
+sleep 5
+adb wait-for-device
+adb shell setenforce 0 >/dev/null 2>&1 || true
+say "remount: $(adb remount 2>&1 | tr -d '\r' | tr '\n' ' ')"
+say "system rw: $(adb shell 'mount -o rw,remount / 2>&1; mount -o rw,remount /system 2>&1; touch /system/xbin/.rwtest && echo WRITABLE || echo READONLY' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+adb shell 'rm -f /system/xbin/.rwtest 2>/dev/null' >/dev/null 2>&1 || true
 adb shell 'cp /system/bin/sh /system/xbin/su.new 2>/dev/null; chown root:shell /system/xbin/su.new 2>/dev/null; chmod 4755 /system/xbin/su.new 2>/dev/null; cp -f /system/xbin/su /system/xbin/su.aosp 2>/dev/null; mv -f /system/xbin/su.new /system/xbin/su 2>/dev/null; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
 say "su -c id from shell after the shim: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
-say "su -c id as an app uid: $(adb shell 'su 10167 -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+# if the write path did not work, bind-mount the same shim over the stock su instead
+if adb shell 'su -c id' 2>&1 | grep -q 'invalid uid'; then
+  say "write path did not take, trying a bind mount"
+  adb shell 'cp /system/bin/sh /data/local/tmp/su; chown root:shell /data/local/tmp/su; chmod 4755 /data/local/tmp/su; mount --bind /data/local/tmp/su /system/xbin/su 2>&1; mount -o remount,bind,suid /system/xbin/su 2>&1; ls -l /system/xbin/su' 2>&1 | tr -d '\r' | tee -a "$LOG"
+  say "su -c id after the bind mount: $(adb shell 'su -c id' 2>&1 | tr -d '\r' | tr '\n' ' ')"
+fi
 adb shell settings put system pointer_location 1
 
 adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
 PKG=$(unzip -p "$APK" resources.arsc 2>/dev/null | strings -e l | grep -m1 -o 'com\.aimbuddy[a-z0-9._]*' || true)
 say "package: $PKG"
+say "app-uid su test: $(adb shell "run-as $PKG su -c id" 2>&1 | tr -d '\r' | tr '\n' ' ')"
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/com.aimbuddy.MainActivity" 2>&1 | tail -3 | tee -a "$LOG"
 sleep 6
