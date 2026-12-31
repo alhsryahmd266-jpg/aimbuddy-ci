@@ -142,6 +142,9 @@ if tap_re '^Get$' 'store Get button'; then
   tap_re '^Back$' 'back from Models' || adb shell input keyevent KEYCODE_BACK
   sleep 3
 fi
+# The Ready screen opens with the "Free and open source" notice in front of it.
+tap_re '^Got it$' 'free-and-open-source notice' || true
+sleep 2
 shot 01d-ready
 
 # Touch access is not available on the emulator; the panel draws without it.
@@ -152,8 +155,14 @@ if tap_re 'Touch access|الوصول إلى اللمس' 'touch access row'; then
 fi
 
 # Start aiming so the capture (and the square) is live, and answer the consent dialog.
-START_RE='^(ابدأ|Start)$|^ابدأ التصويب$|^Start aiming$'
-tap_re "$START_RE" 'start button' || true
+# The start control on the Ready screen is the big blue play circle; it carries no label of its
+# own, so it is tapped where the circle is drawn (1080x2340 display).
+START_RE='^(ابدأ|Start)$|^ابدأ التصويب$|^Start aiming$|^Play$'
+if ! tap_re "$START_RE" 'start button'; then
+  say "tapping the play circle at 541,645"
+  adb shell input tap 541 645
+  sleep 3
+fi
 if wait_re 'Start now|ابدأ الآن|بدء الآن|السماح|Allow|Start casting|ابدأ العرض' 20; then
   tap_re 'Start now|ابدأ الآن|بدء الآن|السماح|Allow|Start casting|ابدأ العرض' 'screen-capture consent' || true
 else
