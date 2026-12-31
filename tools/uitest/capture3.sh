@@ -73,7 +73,7 @@ say "--- 1. record a short session"
 adb shell am start -W -n "$PKG/.MainActivity" 2>&1 | tail -1 | tee -a "$LOG"
 sleep 5
 shot 01-app
-if ! tap_re 'ابدأ التصوير' 'start'; then adb shell input tap 541 976; say "tapped start at 541,976"; fi
+if ! tap_re 'ابدأ التصوير' 'start'; then adb shell input tap 541 1844; say "tapped start at 541,976"; fi
 sleep 3
 shot 01b-consent
 dump 01b-consent
@@ -87,13 +87,13 @@ adb shell logcat -d 2>/dev/null | grep -iE "CaptureService|FrameRecorder|MediaPr
 adb shell dumpsys media_projection 2>/dev/null | head -12 | tee -a "$LOG"
 sleep 10
 shot 02-capturing
-if ! tap_re 'أوقف التصوير' 'stop'; then adb shell input tap 541 976; say "tapped stop at 541,976"; fi
+if ! tap_re 'أوقف التصوير' 'stop'; then adb shell input tap 541 1844; say "tapped stop at 541,976"; fi
 sleep 3
 shot 03-stopped
 adb shell logcat -d 2>/dev/null | grep -E 'FrameRecorder' | tail -4 | tee -a "$LOG"
 
 say "--- 2. collect into the public Downloads folder"
-if ! tap_re 'اجمعها في ملف واحد' 'collect'; then adb shell input tap 541 1178; say "tapped collect at 541,1178"; fi
+if ! tap_re 'اجمعها في ملف واحد' 'collect'; then adb shell input tap 541 2010; say "tapped collect at 541,2010"; fi
 sleep 8
 shot 04-collected
 say "--- Downloads now holds:"
@@ -111,7 +111,7 @@ shot 04b-share-closed
 adb shell dumpsys window 2>/dev/null | grep mCurrentFocus | head -2 | tee -a "$LOG"
 
 say "--- 3. paste the token once"
-if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1148; say "tapped the token field at 541,1148"; fi
+if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1078; say "tapped the token field at 541,1078"; fi
 sleep 2
 sleep 2
 shot 05-field-focused
@@ -123,12 +123,12 @@ sleep 2
 shot 05a-after-token
 dump 05a-after-token
 say "token state after typing:"; dump 05b-state
-if ! tap_re 'احفظ الرمز' 'save the token'; then adb shell input tap 541 1457; say "tapped save at 541,1457"; fi
+if ! tap_re 'احفظ الرمز' 'save the token'; then adb shell input tap 541 1387; say "tapped save at 541,1457"; fi
 sleep 2
 shot 05-token-saved
 
 say "--- 4. upload"
-if ! tap_re 'ارفع إلى GitHub' 'upload'; then adb shell input tap 541 1623; say "tapped upload at 541,1623"; fi
+if ! tap_re 'ارفع إلى GitHub' 'upload'; then adb shell input tap 541 1553; say "tapped upload at 541,1623"; fi
 sleep 2
 shot 06a-upload-started
 sleep 25
