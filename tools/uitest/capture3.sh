@@ -69,33 +69,37 @@ say "--- 1. record a short session"
 adb shell am start -W -n "$PKG/.MainActivity" 2>&1 | tail -1 | tee -a "$LOG"
 sleep 5
 shot 01-app
-if ! tap_re 'ابدأ التصوير' 'start'; then adb shell input tap 541 992; say "tapped start at 541,992"; fi
+if ! tap_re 'ابدأ التصوير' 'start'; then adb shell input tap 541 976; say "tapped start at 541,976"; fi
 sleep 2
 if tap_re 'ابدأ الآن|بدء الآن|Start now|السماح|Allow' 'consent'; then say "consent answered"; else adb shell input tap 858 1516; say "tapped consent at 858,1516"; fi
 sleep 10
 shot 02-capturing
-if ! tap_re 'أوقف التصوير' 'stop'; then adb shell input tap 541 992; say "tapped stop at 541,992"; fi
+if ! tap_re 'أوقف التصوير' 'stop'; then adb shell input tap 541 976; say "tapped stop at 541,976"; fi
 sleep 3
 shot 03-stopped
 adb shell logcat -d 2>/dev/null | grep -E 'FrameRecorder' | tail -4 | tee -a "$LOG"
 
 say "--- 2. collect into the public Downloads folder"
-if ! tap_re 'اجمعها في ملف واحد' 'collect'; then adb shell input tap 540 1284; say "tapped collect at 540,1284"; fi
+if ! tap_re 'اجمعها في ملف واحد' 'collect'; then adb shell input tap 541 1178; say "tapped collect at 541,1178"; fi
 sleep 8
 shot 04-collected
 say "--- Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
 
 say "--- 3. paste the token once"
-if ! tap_class 'android.widget.EditText' 'the token field'; then say "the token field was not found"; fi
+if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1665; say "tapped the token field at 541,1665"; fi
+sleep 1
 adb shell input text "$GH_TOKEN"
 sleep 1
-if ! tap_re 'احفظ الرمز' 'save the token'; then say "the save button was not found"; fi
+adb shell input keyevent 4     # close the keyboard; the first back only closes it
+sleep 2
+shot 05a-after-token
+if ! tap_re 'احفظ الرمز' 'save the token'; then adb shell input tap 541 1834; say "tapped save at 541,1834"; fi
 sleep 2
 shot 05-token-saved
 
 say "--- 4. upload"
-if ! tap_re 'ارفع إلى GitHub' 'upload'; then say "the upload button was not found"; fi
+if ! tap_re 'ارفع إلى GitHub' 'upload'; then adb shell input tap 541 2000; say "tapped upload at 541,2000"; fi
 sleep 25
 shot 06-uploaded
 say "--- what the app logged about the upload"
