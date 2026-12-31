@@ -110,6 +110,8 @@ adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1
 sleep 4
 shot 05-button-over-settings
 foreground
+say "--- is the button's window there at all"
+adb shell dumpsys window windows 2>/dev/null | grep -iE "aimbuddy|OverlayButton|APPLICATION_OVERLAY" | head -8 | tee -a "$LOG"
 
 say "--- 5. pressing the button must start capture and stay in Settings"
 adb shell input tap $BTN
