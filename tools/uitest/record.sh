@@ -261,7 +261,9 @@ shot 12-aim-on-again
 # The app has to be in front for the menu to be drawn over it.
 adb shell am start -n "$COMP" >/dev/null 2>&1; sleep 2
 say "menu: hold the icon"
-adb shell input swipe 100 180 100 180 1200; sleep 3
+# A clean press-and-hold: swipe from a point to itself can carry a move, which the icon reads as a drag
+# and never as a hold.
+adb shell input motionevent DOWN 100 180; sleep 1.3; adb shell input motionevent UP 100 180; sleep 3
 shot 13-menu
 say "menu: the Info tab, for the measured numbers"
 adb shell input tap 679 182; sleep 2
