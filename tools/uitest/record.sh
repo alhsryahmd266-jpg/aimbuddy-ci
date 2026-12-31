@@ -211,5 +211,57 @@ if [ "$MODE" = "discover" ]; then
   exit 0
 fi
 
-say "record mode has no coordinates yet"
-exit 0
+# --- record -------------------------------------------------------------------------------------
+# What the recording has to show: the aim switched on and off from the button above the icon, and the
+# detection square dragged, grown and shrunk while its size label follows.
+TOGGLE_X=99; TOGGLE_Y=50
+SQUARE_X=540; SQUARE_Y=1170; HALF=180
+
+adb shell logcat -c >/dev/null 2>&1 || true
+adb shell rm -f /sdcard/rec.mp4 >/dev/null 2>&1 || true
+adb shell screenrecord --time-limit 90 --bit-rate 4000000 /sdcard/rec.mp4 &
+REC_PID=$!
+sleep 2
+
+say "button: aim on"
+adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 3
+shot 10-aim-on
+
+say "button: aim off"
+adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 2
+shot 11-aim-off
+
+say "button: aim on again"
+adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 2
+shot 12-aim-on-again
+
+say "menu: hold the icon"
+adb shell input swipe 100 180 100 180 1200; sleep 3
+shot 13-menu
+say "menu: scroll to the square editor"
+adb shell input swipe 550 1250 550 550 600; sleep 1
+shot 14-menu-scrolled
+say "menu: open the square editor"
+adb shell input tap 583 1248; sleep 2
+shot 15-editor
+
+say "square: drag it down and right"
+adb shell input swipe "$SQUARE_X" "$SQUARE_Y" 700 1400 1200; sleep 1
+shot 16-square-moved
+
+say "square: grow it from the bottom-right corner"
+adb shell input swipe 880 1580 1000 1700 1500; sleep 1
+shot 17-square-grown
+
+say "square: shrink it from the same corner"
+adb shell input swipe 1000 1700 700 1400 1500; sleep 2
+shot 18-square-shrunk
+
+wait $REC_PID 2>/dev/null || true
+sleep 1
+adb pull /sdcard/rec.mp4 "$OUT/rec.mp4" 2>&1 | tail -1 | tee -a "$LOG"
+ls -l "$OUT/rec.mp4" 2>/dev/null | tee -a "$LOG"
+
+say "--- aim switch lines from the app's log"
+adb shell logcat -d 2>/dev/null | grep -E 'Aim switched|Aim loop|Thermal|Draw: |Pipeline: ' | tail -25 | tee -a "$LOG"
+say "record done"
