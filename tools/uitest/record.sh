@@ -258,12 +258,20 @@ say "start/stop button: aim on again"
 adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 2
 shot 12-aim-on-again
 
+# The app has to be in front for the menu to be drawn over it.
+adb shell am start -n "$COMP" >/dev/null 2>&1; sleep 2
 say "menu: hold the icon"
 adb shell input swipe 100 180 100 180 1200; sleep 3
 shot 13-menu
+say "menu: the Info tab, for the measured numbers"
+adb shell input tap 679 182; sleep 2
+shot 13b-info
+say "menu: back to the shape tab"
+adb shell input tap 228 182; sleep 2
 say "menu: scroll to the square editor"
 adb shell input swipe 550 1250 550 550 600; sleep 1
 shot 14-menu-scrolled
+say "menu: the page is scrolled, the editor button is at 583,1248
 say "menu: open the square editor"
 adb shell input tap 583 1248; sleep 2
 shot 15-editor
