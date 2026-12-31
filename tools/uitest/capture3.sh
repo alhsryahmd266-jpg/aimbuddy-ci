@@ -107,7 +107,8 @@ sleep 2
 shot 05-field-focused
 if [ -n "$GH_TOKEN" ]; then adb shell input text "$GH_TOKEN"; else say "NO TOKEN IN THE ENVIRONMENT"; fi
 sleep 2
-adb shell input keyevent 4     # close the keyboard; the first back only closes it
+# The field's done key saves the token and puts the keyboard away, which is the flow on his phone too.
+adb shell input keyevent 66
 sleep 2
 shot 05a-after-token
 dump 05a-after-token
