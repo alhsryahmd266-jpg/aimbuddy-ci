@@ -50,7 +50,7 @@ jobs:
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
           script: |
-            export GH_TOKEN="${{ secrets.GITHUB_TOKEN }}"
+            export GH_TOKEN="${{ github.token }}"
             export UITEST_REPO="${{ github.repository }}"
             bash tools/uitest/capture3.sh
 
