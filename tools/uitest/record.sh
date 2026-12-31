@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Drives the X3 QA build on the emulator and records the detection square being dragged and
+# resized, then the start/stop button being pressed. The square is the crop region, and it can
+# only be dragged while its editor is open, so the script opens the menu, scrolls the Visuals
+# page to the editor button, and then drags.
+#
+# UITEST_MODE=discover  opens the menu and scrolls, saving a screenshot at every step, and stops.
+# UITEST_MODE=record    does the whole thing with the coordinates learned from discover.
+set -uo pipefail
+
+OUT="${UITEST_OUT:-/tmp/uitest}"
+APK="${UITEST_APK:-$OUT/app.apk}"
+MODE="${UITEST_MODE:-discover}"
+PKG="com.aimbuddy.x3"
+COMP="$PKG/com.aimbuddy.MainActivity"
+mkdir -p "$OUT"
+LOG="$OUT/report.txt"
+: > "$LOG"
+say() { echo "$@" | tee -a "$LOG"; }
+
+shot() {
+  adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null
+  say "screenshot $1.png $(stat -c%s "$OUT/$1.png" 2>/dev/null || echo 0) bytes"
+}
+dump() {
+  timeout 30 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  timeout 30 adb shell cat /sdcard/ui.xml > "$OUT/$1.xml" 2>/dev/null
+  say "dump $1.xml $(wc -c < "$OUT/$1.xml" 2>/dev/null || echo 0) bytes"
+}
+find_xy() {
+  python3 - "$1" "$OUT/_last.xml" <<'PY'
+import re, sys
+regex, path = sys.argv[1], sys.argv[2]
+rx = re.compile(regex, re.I)
+try:
+    xml = open(path, encoding='utf-8', errors='ignore').read()
+except OSError:
+    sys.exit(0)
+for m in re.finditer(r'<node[^>]*>', xml):
+    tag = m.group(0)
+    b = re.search(r'bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"', tag)
+    if not b:
+        continue
+    vals = []
+    for attr in ('text', 'content-desc'):
+        v = re.search(attr + r'="([^"]*)"', tag)
+        if v:
+            vals.append(v.group(1))
+    if any(v and rx.search(v) for v in vals):
+        x = (int(b.group(1)) + int(b.group(3))) // 2
+        y = (int(b.group(2)) + int(b.group(4))) // 2
+        if x > 0 and y > 0:
+            print(x, y)
+            sys.exit(0)
+PY
+}
+tap_re() {
+  local regex="$1" label="$2" xy
+  dump _last
+  xy=$(find_xy "$regex")
+  if [ -n "$xy" ]; then
+    adb shell input tap $xy
+    say "tapped $label ('$regex') at $xy"
+    sleep 2
+    return 0
+  fi
+  say "not on screen: $label ('$regex')"
+  return 1
+}
+wait_re() {
+  local regex="$1" secs="${2:-15}" t=0
+  while [ "$t" -lt "$secs" ]; do
+    dump _last >/dev/null
+    [ -n "$(find_xy "$regex")" ] && return 0
+    sleep 2
+    t=$((t + 2))
+  done
+  return 1
+}
+# The panel/menu frame, as "left top right bottom": the biggest APPLICATION_OVERLAY window of the
+# package that is not the full-screen drawing layer.
+overlay_frame() {
+  adb shell dumpsys window windows 2>/dev/null > "$OUT/_windows.txt" || true
+  python3 - "$PKG" "$OUT/_windows.txt" <<'PY2'
+import re, sys
+pkg, path = sys.argv[1], sys.argv[2]
+try:
+    text = open(path, encoding='utf-8', errors='ignore').read()
+except OSError:
+    sys.exit(0)
+cands = []
+for block in re.split(r'\n  Window #', text):
+    if pkg not in block or 'APPLICATION_OVERLAY' not in block:
+        continue
+    m = re.search(r'mAttrs=\{\((-?\d+),(-?\d+)\)\((\d+)x(\d+)\)', block)
+    if not m:
+        continue
+    x, y, w, h = (int(v) for v in m.groups())
+    if w < 20 or h < 20:
+        continue
+    if w > 1000 and h > 1500:
+        continue
+    cands.append((w * h, x, y, w, h))
+if not cands:
+    sys.exit(0)
+cands.sort(reverse=True)
+_, x, y, w, h = cands[0]
+print(x, y, x + w, y + h)
+PY2
+}
+
+adb start-server >/dev/null 2>&1 || true
+say "device: $(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r') abi=$(adb shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')"
+[ -f "$APK" ] || { say "FAIL: no APK at $APK"; exit 1; }
+
+adb uninstall "$PKG" >/dev/null 2>&1 || true
+if ! adb install -r -g "$APK" 2>&1 | tee -a "$LOG" | grep -q "Success"; then
+  say "FAIL: install failed"; exit 1
+fi
+say "installed $APK"
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 && say "overlay app-op allowed"
+adb logcat -c >/dev/null 2>&1 || true
+adb shell am start -W -n "$COMP" 2>&1 | tee -a "$LOG"
+sleep 8
+tap_re '^(Wait|Got it|OK|حسناً|انتظر)$' 'first-run notice' || true
+shot 01-launch
+
+# Touch access is not available on the emulator; the panel draws without it.
+if tap_re 'Touch access|الوصول إلى اللمس' 'touch access row'; then
+  sleep 1
+  adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1
+  sleep 1
+fi
+
+# Start aiming so the capture (and the square) is live, and answer the consent dialog.
+START_RE='^(ابدأ|Start)$|^ابدأ التصويب$|^Start aiming$'
+tap_re "$START_RE" 'start button' || true
+if wait_re 'Start now|ابدأ الآن|بدء الآن|السماح|Allow|Start casting|ابدأ العرض' 20; then
+  tap_re 'Start now|ابدأ الآن|بدء الآن|السماح|Allow|Start casting|ابدأ العرض' 'screen-capture consent' || true
+else
+  say "no consent dialog within 20s (it may already be granted)"
+fi
+sleep 5
+shot 02-after-consent
+
+FRAME=""
+for _ in $(seq 1 12); do
+  FRAME=$(overlay_frame)
+  [ -n "$FRAME" ] && break
+  sleep 2
+done
+[ -n "$FRAME" ] || { say "FAIL: no overlay window appeared"; shot 03-no-overlay; exit 1; }
+set -- $FRAME
+L=$1; T=$2; R=$3; B=$4
+MIDY=$(( (T + B) / 2 ))
+LEFTX=$(( L + (R - L) / 4 ))
+RIGHTX=$(( L + (R - L) * 3 / 4 ))
+say "panel frame: $FRAME menu tap at $LEFTX,$MIDY button tap at $RIGHTX,$MIDY"
+shot 03-panel
+
+# --- the menu -----------------------------------------------------------------
+adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+shot 04-menu
+MENU=$(overlay_frame)
+say "menu frame: ${MENU:-none}"
+set -- $MENU
+ML=$1; MT=$2; MR=$3; MB=$4
+say "menu: L=$ML T=$MT R=$MR B=$MB"
+
+if [ "$MODE" = "discover" ]; then
+  PAGE_X=$(( (ML + MR) / 2 ))
+  Y1=$(( MT + (MB - MT) * 78 / 100 ))
+  Y2=$(( MT + (MB - MT) * 22 / 100 ))
+  for i in 1 2 3 4; do
+    adb shell input swipe "$PAGE_X" "$Y1" "$PAGE_X" "$Y2" 500
+    sleep 1
+    shot "05-scroll-$i"
+  done
+  say "discover done"
+  exit 0
+fi
+
+say "record mode has no coordinates yet"
+exit 0
