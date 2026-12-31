@@ -77,8 +77,14 @@ if ! tap_re 'ابدأ التصوير' 'start'; then adb shell input tap 541 976;
 sleep 3
 shot 01b-consent
 dump 01b-consent
-if tap_re 'ابدأ الآن|بدء الآن|Start now|السماح|Allow|Start' 'consent'; then say "consent answered by its text"; else say "the consent dialog was not found by text"; fi
+if tap_re 'ابدأ الآن|بدء الآن|Start now|السماح|Allow|Start' 'consent'; then say "consent answered by its text"; else
+  say "the consent dialog was not found by text; tapping where it answered in earlier runs"
+  adb shell input tap 858 1516
+fi
 sleep 3
+say "--- what the app says after the start tap"
+adb shell logcat -d 2>/dev/null | grep -iE "CaptureService|FrameRecorder|MediaProjection|aimbuddy.capture" | tail -12 | tee -a "$LOG"
+adb shell dumpsys media_projection 2>/dev/null | head -12 | tee -a "$LOG"
 sleep 10
 shot 02-capturing
 if ! tap_re 'أوقف التصوير' 'stop'; then adb shell input tap 541 976; say "tapped stop at 541,976"; fi
