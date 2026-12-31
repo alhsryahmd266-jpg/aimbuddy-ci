@@ -88,6 +88,12 @@ T1=$(date +%s)
 ELAPSED=$((T1 - T0))
 shot 03-after-8s
 
+say "stopping the capture, so the app reports what it wrote"
+adb shell input tap 541 992
+sleep 3
+shot 04-stopped
+say "--- what the app says it wrote"
+adb shell logcat -d 2>/dev/null | grep -E 'FrameRecorder' | tail -6 | tee -a "$LOG"
 FOLDER=$(adb shell "ls -d /sdcard/Android/data/$PKG/files/captures/*/ 2>/dev/null | tail -1" | tr -d '\r')
 say "session folder: ${FOLDER:-none}"
 if [ -n "$FOLDER" ]; then
