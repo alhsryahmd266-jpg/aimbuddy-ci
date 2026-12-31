@@ -23,6 +23,8 @@ say() { echo "$@" | tee -a "$LOG"; }
 shot() {
   adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null
   say "screenshot $1.png $(stat -c%s "$OUT/$1.png" 2>/dev/null || echo 0) bytes"
+  adb shell logcat -d > "$OUT/logcat-$1.txt" 2>/dev/null || true
+  say "logcat $1: $(grep -cE 'OverlayController|AimBuddy|aimbuddy' "$OUT/logcat-$1.txt" 2>/dev/null || echo 0) aim lines"
 }
 dump() {
   timeout 30 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
@@ -131,8 +133,14 @@ sleep 8
 tap_re '^(Wait|Got it|OK|حسناً|انتظر)$' 'first-run notice' || true
 shot 01-launch
 
-# The build carries no model: the store row has to be taken before the assist can start.
-if tap_re '^Get$' 'store Get button'; then
+# A build that ships its own model already has one; a build without one needs the store. Either way the
+# model has to be the one in use before the assist can start.
+if tap_re '^Use$' 'use the shipped model'; then
+  say "the shipped model is now the one in use"
+  sleep 2
+  tap_re '^Back$' 'back from Models' || adb shell input keyevent KEYCODE_BACK
+  sleep 2
+elif tap_re '^Get$' 'store Get button'; then
   say "asked the store for a model; waiting for the download"
   for i in $(seq 1 20); do
     sleep 5
@@ -232,6 +240,7 @@ sleep 2
 say "button: aim on"
 adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 3
 shot 10-aim-on
+say "aim switch lines after the first tap: $(grep -E 'Aim switched' "$OUT/logcat-10-aim-on.txt" | tail -2 | tr '\n' ' ')" 
 
 say "button: aim off"
 adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 2
