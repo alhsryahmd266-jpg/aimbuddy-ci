@@ -86,7 +86,13 @@ T0=$(date +%s)
 sleep 8
 T1=$(date +%s)
 ELAPSED=$((T1 - T0))
+say "putting a moving screen in front, to see the rate with the screen actually changing"
+adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1
+sleep 2
+for i in $(seq 1 14); do adb shell input swipe 540 1500 540 400 220; done
 shot 03-after-8s
+adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1
+sleep 2
 
 say "stopping the capture, so the app reports what it wrote"
 adb shell input tap 541 992
