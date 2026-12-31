@@ -99,9 +99,14 @@ shot 04-collected
 say "--- Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
 
-say "--- 2b. close the share sheet the collect button opened"
-adb shell input keyevent 4
-sleep 3
+say "--- 2b. close the share sheet the collect button opened, if it is still up"
+FOCUS=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus)
+say "focus before: $FOCUS"
+case "$FOCUS" in
+  *com.aimbuddy.capture*) say "the app already has the screen; no back press" ;;
+  *) adb shell input keyevent 4; say "pressed back to close the sheet"; sleep 2 ;;
+esac
+sleep 2
 shot 04b-share-closed
 adb shell dumpsys window 2>/dev/null | grep mCurrentFocus | head -2 | tee -a "$LOG"
 
