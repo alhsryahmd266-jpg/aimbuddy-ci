@@ -99,6 +99,12 @@ shot 04-collected
 say "--- Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
 
+say "--- 2b. close the share sheet the collect button opened"
+adb shell input keyevent 4
+sleep 3
+shot 04b-share-closed
+adb shell dumpsys window 2>/dev/null | grep mCurrentFocus | head -2 | tee -a "$LOG"
+
 say "--- 3. paste the token once"
 if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1665; say "tapped the token field at 541,1665"; fi
 sleep 2
