@@ -271,7 +271,7 @@ adb shell input tap 228 182; sleep 2
 say "menu: scroll to the square editor"
 adb shell input swipe 550 1250 550 550 600; sleep 1
 shot 14-menu-scrolled
-say "menu: the page is scrolled, the editor button is at 583,1248
+say "menu: the page is scrolled; the editor button is at 583,1248"
 say "menu: open the square editor"
 adb shell input tap 583 1248; sleep 2
 shot 15-editor
