@@ -132,4 +132,16 @@ shot 09-stopped
 foreground
 adb shell logcat -d 2>/dev/null | grep -E 'OverlayButton|CaptureService|FrameRecorder' | tail -10 | tee -a "$LOG"
 
+say "--- 7. collect must land in the public Downloads folder"
+adb shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1
+sleep 3
+adb shell input tap 540 1284
+sleep 6
+shot 10-collected
+adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
+adb shell logcat -d 2>/dev/null | grep -E 'Collect|MediaStore' | tail -5 | tee -a "$LOG"
+
+say "--- what the app logged in total (errors included)"
+adb shell logcat -d 2>/dev/null | grep -E 'CaptureService|OverlayButton|FrameRecorder|AndroidRuntime|FATAL' | tail -30 | tee -a "$LOG"
+
 say "SUMMARY: done"
