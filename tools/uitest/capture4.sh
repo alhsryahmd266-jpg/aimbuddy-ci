@@ -18,6 +18,9 @@ adb logcat -c >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
 sleep 6
 shot 01-app
+say "--- did it crash?"
+adb shell logcat -d 2>/dev/null | grep -A25 "FATAL EXCEPTION" | head -40 | tee -a "$LOG"
+adb shell pidof com.aimbuddy.capture | tee -a "$LOG"
 say "--- tap 1: the big start button at 541,976"
 adb shell input tap 541 976
 sleep 4
