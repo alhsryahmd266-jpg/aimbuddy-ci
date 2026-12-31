@@ -5,7 +5,6 @@ set -uo pipefail
 : "${GH_TOKEN:=}"
 : "${UITEST_REPO:=alhsryahmd266-jpg/aimbuddy-ci}"
 REPO="$UITEST_REPO"
-say "token length: ${#GH_TOKEN}"
 
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
@@ -15,6 +14,7 @@ mkdir -p "$OUT"
 LOG="$OUT/report.txt"
 : > "$LOG"
 say() { echo "$@" | tee -a "$LOG"; }
+say "token length: ${#GH_TOKEN}"
 shot() { adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; say "screenshot $1.png $(stat -c%s "$OUT/$1.png" 2>/dev/null || echo 0) bytes"; }
 dump() {
   timeout 30 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
