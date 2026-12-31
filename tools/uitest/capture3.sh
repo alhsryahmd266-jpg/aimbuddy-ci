@@ -82,6 +82,8 @@ if tap_re 'ابدأ الآن|بدء الآن|Start now|السماح|Allow|Start'
   adb shell input tap 858 1516
 fi
 sleep 3
+say "--- crash check after the start tap"
+adb shell logcat -d 2>/dev/null | grep -A20 "FATAL EXCEPTION" | head -30 | tee -a "$LOG"
 say "--- what the app says after the start tap"
 adb shell logcat -d 2>/dev/null | grep -iE "CaptureService|FrameRecorder|MediaProjection|aimbuddy.capture" | tail -12 | tee -a "$LOG"
 adb shell dumpsys media_projection 2>/dev/null | head -12 | tee -a "$LOG"
@@ -96,6 +98,8 @@ say "--- 2. collect into the public Downloads folder"
 if ! tap_re 'اجمعها في ملف واحد' 'collect'; then adb shell input tap 541 2010; say "tapped collect at 541,2010"; fi
 sleep 8
 shot 04-collected
+say "--- crash check after collect"
+adb shell logcat -d 2>/dev/null | grep -A30 "FATAL EXCEPTION" | head -45 | tee -a "$LOG"
 say "--- Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
 
