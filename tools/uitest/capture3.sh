@@ -74,8 +74,11 @@ adb shell am start -W -n "$PKG/.MainActivity" 2>&1 | tail -1 | tee -a "$LOG"
 sleep 5
 shot 01-app
 if ! tap_re 'ابدأ التصوير' 'start'; then adb shell input tap 541 976; say "tapped start at 541,976"; fi
-sleep 2
-if tap_re 'ابدأ الآن|بدء الآن|Start now|السماح|Allow' 'consent'; then say "consent answered"; else adb shell input tap 858 1516; say "tapped consent at 858,1516"; fi
+sleep 3
+shot 01b-consent
+dump 01b-consent
+if tap_re 'ابدأ الآن|بدء الآن|Start now|السماح|Allow|Start' 'consent'; then say "consent answered by its text"; else say "the consent dialog was not found by text"; fi
+sleep 3
 sleep 10
 shot 02-capturing
 if ! tap_re 'أوقف التصوير' 'stop'; then adb shell input tap 541 976; say "tapped stop at 541,976"; fi
