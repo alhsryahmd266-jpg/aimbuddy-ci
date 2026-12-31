@@ -95,7 +95,7 @@ shot 04-stopped
 say "--- what the app says it wrote"
 adb shell logcat -d 2>/dev/null | grep -E 'FrameRecorder' | tail -6 | tee -a "$LOG"
 FOLDER=$(adb shell "ls -d /sdcard/Android/data/$PKG/files/captures/*/ 2>/dev/null | tail -1" | tr -d '\r')
-say "session folder: ${FOLDER:-none}"
+say "session folder the app reported (adb cannot read this folder on this Android): ${FOLDER:-unreadable by adb}"
 if [ -n "$FOLDER" ]; then
   COUNT=$(adb shell "ls $FOLDER | grep -c '\.jpg$'" | tr -d '\r')
   BYTES=$(adb shell "du -sk $FOLDER" | awk '{print $1}' | tr -d '\r')
