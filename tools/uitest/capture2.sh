@@ -64,7 +64,7 @@ w, h = map(int, re.search(r'(\d+)x(\d+)', size).groups())
 d = int(re.search(r'(\d+)', dens).group(1)) / 160.0
 size_px = 74 * d
 x = int(w - size_px - 12 * d + size_px / 2)
-y = int(0.72 * h + size_px / 2)
+y = int(0.70 * h + 42 * d)   # the middle of the disc, which sits at the top of the window
 print(x, y)
 PY
 )
