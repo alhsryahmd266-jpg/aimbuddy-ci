@@ -228,7 +228,10 @@ fi
 # --- record -------------------------------------------------------------------------------------
 # What the recording has to show: the aim switched on and off from the button above the icon, and the
 # detection square dragged, grown and shrunk while its size label follows.
-TOGGLE_X=99; TOGGLE_Y=50
+# The start/stop button no longer sits under the status bar: with the icon near the top it is put just
+# below the icon instead (icon at y=120, 121 px tall, 22 px gap), so its centre is at y=309.
+TOGGLE_X=99; TOGGLE_Y=309
+ICON_TAP_X=100; ICON_TAP_Y=180
 SQUARE_X=540; SQUARE_Y=1170; HALF=180
 
 adb shell logcat -c >/dev/null 2>&1 || true
@@ -237,16 +240,16 @@ adb shell screenrecord --time-limit 90 --bit-rate 4000000 /sdcard/rec.mp4 &
 REC_PID=$!
 sleep 2
 
-say "button: aim on"
-adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 3
+say "icon tap: aim on"
+adb shell input tap "$ICON_TAP_X" "$ICON_TAP_Y"; sleep 3
 shot 10-aim-on
 say "aim switch lines after the first tap: $(grep -E 'Aim switched' "$OUT/logcat-10-aim-on.txt" | tail -2 | tr '\n' ' ')" 
 
-say "button: aim off"
+say "start/stop button: aim off"
 adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 2
 shot 11-aim-off
 
-say "button: aim on again"
+say "start/stop button: aim on again"
 adb shell input tap "$TOGGLE_X" "$TOGGLE_Y"; sleep 2
 shot 12-aim-on-again
 
