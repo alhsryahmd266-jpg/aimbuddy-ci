@@ -11,10 +11,10 @@ set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
 MODE="${UITEST_MODE:-discover}"
-# The package is read out of the APK, not assumed: every build ships as its own package now.
-PKG=$(unzip -p "$APK" AndroidManifest.xml 2>/dev/null | strings | grep -oE 'com\.aimbuddy[a-z0-9._]*' | head -1)
-[ -n "$PKG" ] || PKG="com.aimbuddy.x4"
-COMP="$PKG/com.aimbuddy.MainActivity"
+# The package is taken from what is actually installed, not guessed from the APK: every build ships as
+# its own package now, and the manifest carries strings from older ones.
+PKG=""
+COMP="
 mkdir -p "$OUT"
 LOG="$OUT/report.txt"
 : > "$LOG"
@@ -117,11 +117,16 @@ adb start-server >/dev/null 2>&1 || true
 say "device: $(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r') abi=$(adb shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r')"
 [ -f "$APK" ] || { say "FAIL: no APK at $APK"; exit 1; }
 
-adb uninstall "$PKG" >/dev/null 2>&1 || true
 if ! adb install -r -g "$APK" 2>&1 | tee -a "$LOG" | grep -q "Success"; then
   say "FAIL: install failed"; exit 1
 fi
-say "installed $APK"
+PKG=$(adb shell pm list packages 2>/dev/null | sed 's/^package://' | tr -d '\r' | grep -E '^com\.aimbuddy' | head -1)
+if [ -z "$PKG" ]; then
+  say "FAIL: nothing named com.aimbuddy* installed; packages: $(adb shell pm list packages 2>/dev/null | grep -i aim | tr '\n' ' ')"
+  exit 1
+fi
+COMP="$PKG/com.aimbuddy.MainActivity"
+say "installed $APK as $PKG"
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 && say "overlay app-op allowed"
 adb logcat -c >/dev/null 2>&1 || true
 adb shell am start -W -n "$COMP" 2>&1 | tee -a "$LOG"
