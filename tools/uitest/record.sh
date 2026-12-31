@@ -187,20 +187,23 @@ say "panel frame: $FRAME menu tap at $LEFTX,$MIDY button tap at $RIGHTX,$MIDY"
 shot 03-panel
 
 # --- the menu -----------------------------------------------------------------
-adb shell input tap "$LEFTX" "$MIDY"; sleep 3
+# A tap on the icon is the aim switch; the menu opens on a hold.
+ICON_X=100; ICON_Y=180
+adb shell input swipe "$ICON_X" "$ICON_Y" "$ICON_X" "$ICON_Y" 1200
+sleep 3
 shot 04-menu
-MENU=$(overlay_frame)
-say "menu frame: ${MENU:-none}"
-set -- $MENU
-ML=$1; MT=$2; MR=$3; MB=$4
-say "menu: L=$ML T=$MT R=$MR B=$MB"
+adb shell dumpsys window windows > "$OUT/_windows-menu.txt" 2>/dev/null || true
+say "overlay windows while the menu is open: $(grep -c APPLICATION_OVERLAY "$OUT/_windows-menu.txt")"
+# The menu's own rectangle, worked out from the app's layout: defaultMenuSize at 440 dpi on a
+# 1080x2340 display, placed beside the icon. Its window is the whole screen, so dumpsys cannot
+# report the menu inside it.
+ML=139; MT=4; MR=964; MB=1544
+PAGE_X=550
+say "menu rect (computed): L=$ML T=$MT R=$MR B=$MB"
 
 if [ "$MODE" = "discover" ]; then
-  PAGE_X=$(( (ML + MR) / 2 ))
-  Y1=$(( MT + (MB - MT) * 78 / 100 ))
-  Y2=$(( MT + (MB - MT) * 22 / 100 ))
-  for i in 1 2 3 4; do
-    adb shell input swipe "$PAGE_X" "$Y1" "$PAGE_X" "$Y2" 500
+  for i in 1 2 3; do
+    adb shell input swipe "$PAGE_X" 1250 "$PAGE_X" 550 600
     sleep 1
     shot "05-scroll-$i"
   done
