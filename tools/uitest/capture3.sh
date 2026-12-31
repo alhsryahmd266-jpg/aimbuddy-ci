@@ -101,18 +101,24 @@ adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
 
 say "--- 3. paste the token once"
 if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1665; say "tapped the token field at 541,1665"; fi
-sleep 1
+sleep 2
+adb shell input tap 541 1665
+sleep 2
+shot 05-field-focused
 if [ -n "$GH_TOKEN" ]; then adb shell input text "$GH_TOKEN"; else say "NO TOKEN IN THE ENVIRONMENT"; fi
-sleep 1
+sleep 2
 adb shell input keyevent 4     # close the keyboard; the first back only closes it
 sleep 2
 shot 05a-after-token
+dump 05a-after-token
 if ! tap_re 'احفظ الرمز' 'save the token'; then adb shell input tap 541 1834; say "tapped save at 541,1834"; fi
 sleep 2
 shot 05-token-saved
 
 say "--- 4. upload"
 if ! tap_re 'ارفع إلى GitHub' 'upload'; then adb shell input tap 541 2000; say "tapped upload at 541,2000"; fi
+sleep 2
+shot 06a-upload-started
 sleep 25
 shot 06-uploaded
 say "--- what the app logged about the upload"
