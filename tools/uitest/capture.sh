@@ -64,12 +64,21 @@ shot 01-screen
 dump 01-screen
 
 say "starting the capture"
+# uiautomator comes back empty for this screen, so the button is tapped where it is drawn: the big
+# primary button, centred, under the status line (1080x2340 display).
 if tap_re 'ابدأ التصوير|Start capture' 'start button'; then
-  if tap_re 'ابدأ الآن|بدء الآن|Start now|Allow|السماح' 'screen-capture consent'; then
-    say "consent answered"
-  else
-    say "no consent dialog appeared"
-  fi
+  say "tapped the start button by its text"
+else
+  adb shell input tap 541 992
+  say "tapped the start button at 541,992"
+fi
+sleep 3
+shot 01b-after-start
+if tap_re 'ابدأ الآن|بدء الآن|Start now|Allow|السماح' 'screen-capture consent'; then
+  say "consent answered"
+else
+  say "no consent dialog text found; tapping where it usually is"
+  adb shell input tap 858 1516
 fi
 sleep 3
 shot 02-capturing
