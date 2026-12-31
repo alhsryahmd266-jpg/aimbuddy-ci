@@ -111,9 +111,8 @@ shot 04b-share-closed
 adb shell dumpsys window 2>/dev/null | grep mCurrentFocus | head -2 | tee -a "$LOG"
 
 say "--- 3. paste the token once"
-if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1665; say "tapped the token field at 541,1665"; fi
+if ! tap_class 'android.widget.EditText' 'the token field'; then adb shell input tap 541 1148; say "tapped the token field at 541,1148"; fi
 sleep 2
-adb shell input tap 541 1665
 sleep 2
 shot 05-field-focused
 if [ -n "$GH_TOKEN" ]; then adb shell input text "$GH_TOKEN"; else say "NO TOKEN IN THE ENVIRONMENT"; fi
@@ -123,12 +122,13 @@ adb shell input keyevent 66
 sleep 2
 shot 05a-after-token
 dump 05a-after-token
-if ! tap_re 'احفظ الرمز' 'save the token'; then adb shell input tap 541 1834; say "tapped save at 541,1834"; fi
+say "token state after typing:"; dump 05b-state
+if ! tap_re 'احفظ الرمز' 'save the token'; then adb shell input tap 541 1457; say "tapped save at 541,1457"; fi
 sleep 2
 shot 05-token-saved
 
 say "--- 4. upload"
-if ! tap_re 'ارفع إلى GitHub' 'upload'; then adb shell input tap 541 2000; say "tapped upload at 541,2000"; fi
+if ! tap_re 'ارفع إلى GitHub' 'upload'; then adb shell input tap 541 1623; say "tapped upload at 541,1623"; fi
 sleep 2
 shot 06a-upload-started
 sleep 25
