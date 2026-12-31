@@ -11,7 +11,9 @@ set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"
 APK="${UITEST_APK:-$OUT/app.apk}"
 MODE="${UITEST_MODE:-discover}"
-PKG="com.aimbuddy.x3"
+# The package is read out of the APK, not assumed: every build ships as its own package now.
+PKG=$(unzip -p "$APK" AndroidManifest.xml 2>/dev/null | strings | grep -oE 'com\.aimbuddy[a-z0-9._]*' | head -1)
+[ -n "$PKG" ] || PKG="com.aimbuddy.x4"
 COMP="$PKG/com.aimbuddy.MainActivity"
 mkdir -p "$OUT"
 LOG="$OUT/report.txt"
@@ -121,6 +123,10 @@ say "installed $APK"
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1 && say "overlay app-op allowed"
 adb logcat -c >/dev/null 2>&1 || true
 adb shell am start -W -n "$COMP" 2>&1 | tee -a "$LOG"
+if ! adb shell pm list packages 2>/dev/null | grep -q "$PKG"; then
+  say "FAIL: $PKG is not installed; installed aim packages: $(adb shell pm list packages 2>/dev/null | grep -i aimbuddy | tr '\n' ' ')"
+  exit 1
+fi
 sleep 8
 tap_re '^(Wait|Got it|OK|حسناً|انتظر)$' 'first-run notice' || true
 shot 01-launch
