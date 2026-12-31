@@ -125,6 +125,25 @@ sleep 8
 tap_re '^(Wait|Got it|OK|حسناً|انتظر)$' 'first-run notice' || true
 shot 01-launch
 
+# The build carries no model: the store row has to be taken before the assist can start.
+if tap_re '^Get$' 'store Get button'; then
+  say "asked the store for a model; waiting for the download"
+  for i in $(seq 1 20); do
+    sleep 5
+    dump _last >/dev/null
+    if ! find_xy '^Get$' >/dev/null 2>&1 || [ -z "$(find_xy '^Get$')" ]; then
+      say "the store button is gone after $((i * 5))s, the model is in"
+      break
+    fi
+  done
+  shot 01b-model
+  tap_re '^(OK|Allow|موافق|السماح|حسناً)$' 'download notice' || true
+  dump 01c-models
+  tap_re '^Back$' 'back from Models' || adb shell input keyevent KEYCODE_BACK
+  sleep 3
+fi
+shot 01d-ready
+
 # Touch access is not available on the emulator; the panel draws without it.
 if tap_re 'Touch access|الوصول إلى اللمس' 'touch access row'; then
   sleep 1
