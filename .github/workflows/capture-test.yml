@@ -1,0 +1,70 @@
+name: capture-test
+
+# Drives the standalone frame-capture app on an x86_64 KVM emulator: installs it, grants the overlay
+# permission, starts a capture, waits a known time, then counts the frames written and reports the
+# rate. Evidence is the file list, the app's own screen and the logcat.
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: 'APK URL to run'
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_URL: ${{ inputs.apk_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/uitest
+          URL="${INPUT_URL:-}"
+          if [ -z "$URL" ]; then
+            URL=$(gh api "repos/${{ github.repository_owner }}/aim-models/releases?per_page=30" --jq \
+              '[ .[] | select(any(.assets[]?; .name | test("Capture"; "i"))) ][0] | (.assets | map(select(.name | test("\\.apk$"))))[0].browser_download_url')
+          fi
+          echo "APK URL: $URL"
+          curl -fL --retry 3 -o /tmp/uitest/app.apk "$URL"
+          ls -lh /tmp/uitest/app.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTION+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost 2>/dev/null || true
+          df -h / | tail -1
+
+      - name: Run the capture app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -camera-back none
+          script: bash tools/uitest/capture.sh
+
+      - name: Upload the screenshots and the file list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture
+          path: /tmp/uitest/
+          if-no-files-found: warn
