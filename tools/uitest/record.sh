@@ -14,7 +14,7 @@ MODE="${UITEST_MODE:-discover}"
 # The package is taken from what is actually installed, not guessed from the APK: every build ships as
 # its own package now, and the manifest carries strings from older ones.
 PKG=""
-COMP="
+COMP=""
 mkdir -p "$OUT"
 LOG="$OUT/report.txt"
 : > "$LOG"
