@@ -36,8 +36,11 @@ shot 03-stopped
 applog
 
 say "--- collect into Downloads"
-adb shell input tap 541 2010
-sleep 8
+say "screen: $(adb shell wm size | tr -d '\r') density: $(adb shell wm density | tr -d '\r')"
+adb shell input tap 541 2005
+sleep 4
+adb shell input tap 541 2015
+sleep 6
 shot 04-collected
 say "Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -5 | tee -a "$LOG"
