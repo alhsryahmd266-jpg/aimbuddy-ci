@@ -40,27 +40,26 @@ adb shell input keyevent KEYCODE_HOME; sleep 3
 shot 01-home-button-idle
 
 say "=== test_record_zone_starts_recording_and_opens_nothing"
-tap_zone 879 1529; sleep 5
+tap_zone 886 1455; sleep 5
 shot 02-recording
 STARTED=$(log_has "FrameRecorder: Capturing")
 INFOCUS=$(app_in_front)
-check test_record_zone_starts_recording "1" "$STARTED capture log line"
-check test_record_zone_opens_no_activity "1" "$([ "$INFOCUS" -eq 0 ] && echo "the app is not in front" || echo "THE APP CAME TO THE FRONT")"
-[ "$INFOCUS" -eq 0 ] || FAILS=$((FAILS+1))
+[ "$STARTED" -ge 1 ] && say "PASS test_record_zone_starts_recording - $STARTED capture log line" || { say "FAIL test_record_zone_starts_recording - no capture log line"; FAILS=$((FAILS+1)); }
+[ "$INFOCUS" -eq 0 ] && say "PASS test_record_zone_opens_no_activity - the app is not in front" || { say "FAIL test_record_zone_opens_no_activity - THE APP CAME TO THE FRONT"; FAILS=$((FAILS+1)); }
 
 say "=== test_record_zone_stops_recording"
 sleep 4
-tap_zone 879 1529; sleep 3
+tap_zone 886 1455; sleep 3
 shot 03-stopped
 STOPPED=$(log_has "FrameRecorder: Stopped")
-check test_record_zone_stops "1" "$STOPPED stop log line"
+[ "$STOPPED" -ge 1 ] && say "PASS test_record_zone_stops - $STOPPED stop log line" || { say "FAIL test_record_zone_stops - no stop log line"; FAILS=$((FAILS+1)); }
 INFOCUS=$(app_in_front)
 [ "$INFOCUS" -eq 0 ] && say "PASS test_record_zone_still_opens_no_activity" || { say "FAIL test_record_zone_still_opens_no_activity - the app came to the front"; FAILS=$((FAILS+1)); }
 
 say "=== test_home_zone_goes_home_and_leaves_recording_alone"
 adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1; sleep 3
 BEFORE=$(focus)
-tap_zone 996 1515; sleep 3
+tap_zone 990 1442; sleep 3
 shot 04-after-home-zone
 AFTER=$(focus)
 say "focus before: $BEFORE"
@@ -71,12 +70,12 @@ REC_ALIVE=$(adb shell "pidof $PKG" | tr -d '\r')
 [ -n "$REC_ALIVE" ] && say "PASS test_home_zone_leaves_the_service_alone - pid $REC_ALIVE" || { say "FAIL test_home_zone_leaves_the_service_alone"; FAILS=$((FAILS+1)); }
 
 say "=== test_phone_zone_saves_the_zip_and_uploads_nothing"
-tap_zone 879 1529; sleep 7; tap_zone 879 1529; sleep 3
+tap_zone 886 1455; sleep 7; tap_zone 886 1455; sleep 3
 adb logcat -c >/dev/null 2>&1
 BEFORE_ZIPS=$(zips)
-tap_zone 851 1630; sleep 2
+tap_zone 851 1551; sleep 2
 shot 05-camera-menu
-tap_zone 861 1535; sleep 18
+tap_zone 862 1462; sleep 18
 shot 06-after-phone-zone
 AFTER_ZIPS=$(zips)
 UPLOADS=$(log_has "Uploader: Upload:")
@@ -86,8 +85,8 @@ say "zips before: $BEFORE_ZIPS, after: $AFTER_ZIPS, upload attempts: $UPLOADS"
 
 say "=== test_repo_zone_uploads_the_zip"
 adb logcat -c >/dev/null 2>&1
-tap_zone 851 1630; sleep 2
-tap_zone 970 1535; sleep 30
+tap_zone 851 1551; sleep 2
+tap_zone 970 1462; sleep 30
 shot 07-after-repo-zone
 UPLOADED=$(log_has "Upload finished with 201")
 say "upload finished lines: $UPLOADED"
