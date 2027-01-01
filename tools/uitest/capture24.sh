@@ -51,6 +51,9 @@ print("REC_X=%d REC_Y=%d SAVE_X=%d SAVE_Y=%d SEND_X=%d SEND_Y=%d CLR_X=%d CLR_Y=
 
 adb start-server >/dev/null 2>&1 || true
 adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
+PKG=$(adb shell pm list packages 2>/dev/null | grep -o "com\.aimbuddy\.capture[0-9]*" | head -1 | tr -d '\r')
+[ -z "$PKG" ] && PKG="com.aimbuddy.capture19"
+say "package under test: $PKG"
 adb shell pm clear "$PKG" >/dev/null 2>&1
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1
 adb shell appops set "$PKG" PROJECT_MEDIA allow >/dev/null 2>&1
