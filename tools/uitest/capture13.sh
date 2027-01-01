@@ -40,7 +40,7 @@ adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
 adb shell pm clear "$PKG" >/dev/null 2>&1
 adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow >/dev/null 2>&1
 adb shell appops set "$PKG" PROJECT_MEDIA allow >/dev/null 2>&1
-adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
+adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 5
 adb shell am force-stop "$PKG"; sleep 2
 say "--- the package is its own: $(adb shell pm list packages | grep -c aimbuddy.capture)"
@@ -56,7 +56,7 @@ adb shell run-as $PKG sh -c "'cat /data/local/tmp/upload.xml > shared_prefs/uplo
 say "token entry: $(prefs upload | grep -c 'name=\"token\"')"
 
 adb logcat -c >/dev/null 2>&1 || true
-adb shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
+adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 for i in $(seq 1 10); do focus | grep -q "$PKG" && break; sleep 2; done
 sleep 5
 shot 01-app
