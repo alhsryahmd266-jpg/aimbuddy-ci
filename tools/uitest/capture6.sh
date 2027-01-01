@@ -49,7 +49,19 @@ focus
 say "--- paste the token once, then upload with the button above the field"
 adb shell input tap 541 1428
 sleep 2
-if [ -n "$GH_TOKEN" ]; then adb shell input text "$GH_TOKEN"; else say "NO TOKEN IN THE ENVIRONMENT"; fi
+if [ -n "$GH_TOKEN" ]; then
+  # adb drops long text, so the token goes in in short pieces
+  rest="$GH_TOKEN"
+  while [ -n "$rest" ]; do
+    piece=$(printf '%s' "$rest" | cut -c1-32)
+    rest=$(printf '%s' "$rest" | cut -c33-)
+    adb shell input text "$piece"
+    sleep 0.4
+  done
+  say "typed the token in pieces"
+else
+  say "NO TOKEN IN THE ENVIRONMENT"
+fi
 sleep 2
 shot 05-token-typed
 adb shell input tap 541 1127
