@@ -105,21 +105,26 @@ say "=== the app screen: title clear of the status bar, destination choice on it
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 4
 shot 05-app-screen
-tap_zone 291 979; sleep 2
-shot 06-app-phone-chosen
+say "--- repo first, on a fresh screen, so the buttons are where they were drawn"
+adb logcat -c >/dev/null 2>&1
+tap_zone 788 979; sleep 2
+shot 06-app-repo-chosen
+tap_zone 540 1528; sleep 45
+[ "$(log_has 'Upload finished with 201')" -ge 1 ] && ok test_destination_repo_uploads "201 from GitHub" || bad test_destination_repo_uploads "no 201"
+shot 07-app-after-repo
+
+say "--- then the phone, on a fresh screen again"
+adb shell am force-stop $PKG; sleep 2
+adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
+sleep 5
 B=$(zips); adb logcat -c >/dev/null 2>&1
-tap_zone 540 1528; sleep 18
+tap_zone 291 979; sleep 2
+shot 08-app-phone-chosen
+tap_zone 540 1528; sleep 20
 A=$(zips)
 say "zips: $B -> $A"
 [ "$A" -gt "$B" ] && ok test_destination_phone_saves "$A zips in Downloads" || bad test_destination_phone_saves "no new zip"
 [ "$(log_has 'Uploader: Upload:')" -eq 0 ] && ok test_destination_phone_uploads_nothing "no upload attempt" || bad test_destination_phone_uploads_nothing "it uploaded anyway"
-
-tap_zone 788 979; sleep 2
-shot 07-app-repo-chosen
-adb logcat -c >/dev/null 2>&1
-tap_zone 540 1528; sleep 35
-[ "$(log_has 'Upload finished with 201')" -ge 1 ] && ok test_destination_repo_uploads "201 from GitHub" || bad test_destination_repo_uploads "no 201"
-shot 08-app-after-repo
 
 say "=== logs"
 adb shell logcat -d -s CaptureService:V FrameRecorder:V OverlayButton:V Uploader:V Collect:V AndroidRuntime:E 2>/dev/null | tail -25 | tee -a "$LOG"
