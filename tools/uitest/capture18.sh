@@ -105,19 +105,19 @@ say "=== the app screen: title clear of the status bar, destination choice on it
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 4
 shot 05-app-screen
-tap_text "إلى الهاتف"; sleep 2
+tap_zone 291 979; sleep 2
 shot 06-app-phone-chosen
 B=$(zips); adb logcat -c >/dev/null 2>&1
-tap_text "اجمعها في ملف واحد"; sleep 18
+tap_zone 540 1528; sleep 18
 A=$(zips)
 say "zips: $B -> $A"
 [ "$A" -gt "$B" ] && ok test_destination_phone_saves "$A zips in Downloads" || bad test_destination_phone_saves "no new zip"
 [ "$(log_has 'Uploader: Upload:')" -eq 0 ] && ok test_destination_phone_uploads_nothing "no upload attempt" || bad test_destination_phone_uploads_nothing "it uploaded anyway"
 
-tap_text "إلى الريبو"; sleep 2
+tap_zone 788 979; sleep 2
 shot 07-app-repo-chosen
 adb logcat -c >/dev/null 2>&1
-tap_text "اجمعها في ملف واحد"; sleep 35
+tap_zone 540 1528; sleep 35
 [ "$(log_has 'Upload finished with 201')" -ge 1 ] && ok test_destination_repo_uploads "201 from GitHub" || bad test_destination_repo_uploads "no 201"
 shot 08-app-after-repo
 
