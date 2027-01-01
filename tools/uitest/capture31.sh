@@ -50,7 +50,8 @@ SESS=$(adb shell run-as "$PKG" ls files/captures 2>/dev/null | tr -d '\r' | sort
 if [ -n "$SESS" ]; then adb shell run-as "$PKG" cat "files/captures/$SESS/frame-000001.jpg" > "$OUT/app-frame.jpg" 2>/dev/null; say "frame jpg: $(stat -c%s "$OUT/app-frame.jpg" 2>/dev/null || echo 0) bytes"; fi
 adb shell run-as "$PKG" ls files/captures 2>&1 | tail -3 | tee -a "$LOG"
 say "--- on-device model files ---"
-adb shell run-as "$PKG" md5sum files/models/r-neg/R-neg.bin files/models/r-neg/R-neg.param 2>&1 | tee -a "$LOG"
+adb shell run-as "$PKG" cat files/models/r-neg/R-neg.bin | md5sum | tee -a "$LOG"
+adb shell run-as "$PKG" cat files/models/r-neg/R-neg.param | md5sum | tee -a "$LOG"
 adb shell run-as "$PKG" cat files/models/r-neg/dbg-input.ppm.out > "$OUT/app-out.bin" 2>/dev/null; say "app out dump: $(stat -c%s "$OUT/app-out.bin" 2>/dev/null || echo 0) bytes"
 say "--- labeler / detector log ---"
 adb logcat -d 2>/dev/null | grep -iE "labeler|nativedetector" | tail -20 | tee -a "$LOG"
