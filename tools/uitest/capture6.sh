@@ -46,17 +46,13 @@ say "Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -5 | tee -a "$LOG"
 focus
 
-say "--- paste the token once"
-adb shell input tap 541 1078
+say "--- paste the token once, then upload with the button above the field"
+adb shell input tap 541 1305
 sleep 2
 if [ -n "$GH_TOKEN" ]; then adb shell input text "$GH_TOKEN"; else say "NO TOKEN IN THE ENVIRONMENT"; fi
 sleep 2
-adb shell input keyevent 66
-sleep 3
-shot 05-token-saved
-
-say "--- upload"
-adb shell input tap 541 1164
+shot 05-token-typed
+adb shell input tap 541 1127
 sleep 25
 shot 06-uploaded
 applog
