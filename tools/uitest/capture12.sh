@@ -91,8 +91,12 @@ say "captures left: $(adb shell run-as $PKG ls files/captures 2>/dev/null | tr -
 say "--- collect and upload after the delete"
 tap_xy 541 1372; sleep 18
 shot 06-collected-after-delete
-tap_text "ارفع إلى GitHub" || tap_xy 541 2100
-sleep 35
+say "--- scroll down to the upload button, then press it"
+adb shell input swipe 540 1750 540 1150 300
+sleep 2
+shot 06b-scrolled
+tap_text "ارفع إلى GitHub" || tap_xy 541 2000
+sleep 40
 shot 07-uploaded-after-delete
 adb shell logcat -d -s MainActivity:V Collect:V Uploader:V CaptureService:V FrameRecorder:V AndroidRuntime:E 2>/dev/null | tail -25 | tee -a "$LOG"
 say "--- the release on GitHub, checked from outside the app"
