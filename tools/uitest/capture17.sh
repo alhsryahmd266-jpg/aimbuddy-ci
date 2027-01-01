@@ -59,6 +59,9 @@ adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&
 sleep 8
 adb shell input keyevent KEYCODE_HOME; sleep 3
 geo
+say "--- a bright, busy screen behind it, the way a game is"
+adb shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -d "https://picsum.photos/1080/2072" >/dev/null 2>&1
+sleep 10
 shot 02-button-on-home
 
 say "=== test_start_records_and_opens_nothing"
