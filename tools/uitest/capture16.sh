@@ -14,8 +14,31 @@ check() { # check <name> <0-or-1 pass> <detail>
 }
 app_in_front() { focus | grep -q "$PKG" && echo 1 || echo 0; }
 zips() { adb shell "ls /sdcard/Download/*.zip 2>/dev/null | wc -l" | tr -d '\r'; }
-# zone centres in device pixels: the card is 98x90dp at the window's own place on screen
 tap_zone() { adb shell input tap "$1" "$2"; }
+# The window's own place and size, read from the service's log, so the taps follow the button
+# wherever the service puts it and however big it is drawn.
+geo() {
+  LINE=$(adb shell logcat -d -s CaptureService:V 2>/dev/null | grep "Adding the button" | tail -1)
+  say "button window: $LINE"
+  eval "$(python3 - "$LINE" <<'PY2'
+import re,sys
+line=sys.argv[1]
+m=re.search(r"(\d+)x(\d+) at x=(\d+) y=(\d+)", line)
+if not m:
+    print("REC_X=0 REC_Y=0 CAM_X=0 CAM_Y=0 HOME_X=0 HOME_Y=0 PHONE_X=0 PHONE_Y=0 REPO_X=0 REPO_Y=0")
+    raise SystemExit
+w,h,x,y=[int(v) for v in m.groups()]
+glow=27.5                      # 10dp at the emulator's density
+cl, ct = x+glow, y+glow
+cw, ch = w-2*glow, h-2*glow
+def pt(fx,fy): return int(cl+fx*cw), int(ct+fy*ch)
+rx,ry=pt(0.35,0.28); cx,cy=pt(0.22,0.78); hx,hy=pt(0.87,0.21)
+px,py=pt(0.27,0.31); qx,qy=pt(0.75,0.31)
+print(f"REC_X={rx} REC_Y={ry} CAM_X={cx} CAM_Y={cy} HOME_X={hx} HOME_Y={hy} PHONE_X={px} PHONE_Y={py} REPO_X={qx} REPO_Y={qy}")
+PY2
+)"
+  say "zones: record $REC_X,$REC_Y camera $CAM_X,$CAM_Y home $HOME_X,$HOME_Y phone $PHONE_X,$PHONE_Y repo $REPO_X,$REPO_Y"
+}
 
 adb start-server >/dev/null 2>&1 || true
 adb install -r -g "$APK" 2>&1 | tail -1 | tee -a "$LOG"
@@ -37,10 +60,11 @@ adb logcat -c >/dev/null 2>&1 || true
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 6
 adb shell input keyevent KEYCODE_HOME; sleep 3
+geo
 shot 01-home-button-idle
 
 say "=== test_record_zone_starts_recording_and_opens_nothing"
-tap_zone 886 1455; sleep 5
+tap_zone $REC_X $REC_Y; sleep 5
 shot 02-recording
 STARTED=$(log_has "FrameRecorder: Capturing")
 INFOCUS=$(app_in_front)
@@ -49,7 +73,7 @@ INFOCUS=$(app_in_front)
 
 say "=== test_record_zone_stops_recording"
 sleep 4
-tap_zone 886 1455; sleep 3
+tap_zone $REC_X $REC_Y; sleep 3
 shot 03-stopped
 STOPPED=$(log_has "FrameRecorder: Stopped")
 [ "$STOPPED" -ge 1 ] && say "PASS test_record_zone_stops - $STOPPED stop log line" || { say "FAIL test_record_zone_stops - no stop log line"; FAILS=$((FAILS+1)); }
@@ -58,9 +82,9 @@ INFOCUS=$(app_in_front)
 
 say "=== test_record_zone_second_session_records_again"
 adb logcat -c >/dev/null 2>&1
-tap_zone 886 1455; sleep 6
+tap_zone $REC_X $REC_Y; sleep 6
 SECOND=$(log_has "FrameRecorder: Capturing")
-tap_zone 886 1455; sleep 3
+tap_zone $REC_X $REC_Y; sleep 3
 INFOCUS=$(app_in_front)
 say "second session capture lines: $SECOND"
 [ "$SECOND" -ge 1 ] && say "PASS test_record_zone_second_session_records_again" || { say "FAIL test_record_zone_second_session_records_again - the second start recorded nothing"; FAILS=$((FAILS+1)); }
@@ -69,7 +93,7 @@ say "second session capture lines: $SECOND"
 say "=== test_home_zone_goes_home_and_leaves_recording_alone"
 adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1; sleep 3
 BEFORE=$(focus)
-tap_zone 990 1442; sleep 3
+tap_zone $HOME_X $HOME_Y; sleep 3
 shot 04-after-home-zone
 AFTER=$(focus)
 say "focus before: $BEFORE"
@@ -80,12 +104,12 @@ REC_ALIVE=$(adb shell "pidof $PKG" | tr -d '\r')
 [ -n "$REC_ALIVE" ] && say "PASS test_home_zone_leaves_the_service_alone - pid $REC_ALIVE" || { say "FAIL test_home_zone_leaves_the_service_alone"; FAILS=$((FAILS+1)); }
 
 say "=== test_phone_zone_saves_the_zip_and_uploads_nothing"
-tap_zone 886 1455; sleep 7; tap_zone 886 1455; sleep 3
+tap_zone $REC_X $REC_Y; sleep 7; tap_zone $REC_X $REC_Y; sleep 3
 adb logcat -c >/dev/null 2>&1
 BEFORE_ZIPS=$(zips)
-tap_zone 851 1551; sleep 2
+tap_zone $CAM_X $CAM_Y; sleep 2
 shot 05-camera-menu
-tap_zone 862 1462; sleep 18
+tap_zone $PHONE_X $PHONE_Y; sleep 18
 shot 06-after-phone-zone
 AFTER_ZIPS=$(zips)
 UPLOADS=$(log_has "Uploader: Upload:")
@@ -95,8 +119,8 @@ say "zips before: $BEFORE_ZIPS, after: $AFTER_ZIPS, upload attempts: $UPLOADS"
 
 say "=== test_repo_zone_uploads_the_zip"
 adb logcat -c >/dev/null 2>&1
-tap_zone 851 1551; sleep 2
-tap_zone 970 1462; sleep 30
+tap_zone $CAM_X $CAM_Y; sleep 2
+tap_zone $REPO_X $REPO_Y; sleep 30
 shot 07-after-repo-zone
 UPLOADED=$(log_has "Upload finished with 201")
 say "upload finished lines: $UPLOADED"
