@@ -117,6 +117,15 @@ shot 10-instructions
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am force-stop $PKG; sleep 2
 
+say "=== test_nothing_happens_until_he_presses_collect"
+adb logcat -c >/dev/null 2>&1
+ZB=$(zips)
+tap_zone $REC_X $REC_Y; sleep 7; tap_zone $REC_X $REC_Y; sleep 15
+ZA=$(zips)
+say "zips while recording and after stopping, with no collect pressed: $ZB -> $ZA"
+[ "$ZA" -eq "$ZB" ] && ok test_nothing_saved_without_the_button "$ZA zips, unchanged" || bad test_nothing_saved_without_the_button "something saved itself: $ZB -> $ZA"
+[ "$(log_has 'Uploader: Upload:')" -eq 0 ] && ok test_nothing_uploaded_without_the_button "no upload attempt" || bad test_nothing_uploaded_without_the_button "something uploaded itself"
+
 say "--- repo first, on a fresh screen, so the buttons are where they were drawn"
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 4
