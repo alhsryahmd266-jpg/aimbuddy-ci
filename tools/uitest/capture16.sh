@@ -56,6 +56,16 @@ STOPPED=$(log_has "FrameRecorder: Stopped")
 INFOCUS=$(app_in_front)
 [ "$INFOCUS" -eq 0 ] && say "PASS test_record_zone_still_opens_no_activity" || { say "FAIL test_record_zone_still_opens_no_activity - the app came to the front"; FAILS=$((FAILS+1)); }
 
+say "=== test_record_zone_second_session_records_again"
+adb logcat -c >/dev/null 2>&1
+tap_zone 886 1455; sleep 6
+SECOND=$(log_has "FrameRecorder: Capturing")
+tap_zone 886 1455; sleep 3
+INFOCUS=$(app_in_front)
+say "second session capture lines: $SECOND"
+[ "$SECOND" -ge 1 ] && say "PASS test_record_zone_second_session_records_again" || { say "FAIL test_record_zone_second_session_records_again - the second start recorded nothing"; FAILS=$((FAILS+1)); }
+[ "$INFOCUS" -eq 0 ] && say "PASS test_second_start_opens_no_activity" || { say "FAIL test_second_start_opens_no_activity - the app came to the front on the second start"; FAILS=$((FAILS+1)); }
+
 say "=== test_home_zone_goes_home_and_leaves_recording_alone"
 adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1; sleep 3
 BEFORE=$(focus)
