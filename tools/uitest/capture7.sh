@@ -20,17 +20,17 @@ sleep 4
 shot 01-app
 
 say "--- record for twelve seconds with labelling on"
-adb shell input tap 541 1900
+adb shell input tap 541 1206
 sleep 12
 shot 02-capturing
-adb shell input tap 541 1900
+adb shell input tap 541 1206
 sleep 4
 shot 03-stopped
 say "--- app log"
 adb shell logcat -d -s FrameRecorder:V Labeller:V NativeDetector:V MainActivity:V 2>/dev/null | tail -25 | tee -a "$LOG"
 
 say "--- collect"
-adb shell input tap 541 2065
+adb shell input tap 541 1372
 sleep 10
 shot 04-collected
 adb shell ls -l /sdcard/Download 2>&1 | tail -3 | tee -a "$LOG"
