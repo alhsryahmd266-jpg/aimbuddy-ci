@@ -39,7 +39,8 @@ zones() {
 import re,sys
 s=sys.stdin.read()
 def pt(k):
-    m=re.search(k+r" (\d+),(\d+)", s); return (int(m.group(1)),int(m.group(2))) if m else (0,0)
+    m=re.search(k+r" (-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)", s)
+    return (int(float(m.group(1))),int(float(m.group(2)))) if m else (0,0)
 r=pt("record"); v=pt("save"); e=pt("send"); c=pt("clear"); x=pt("close")
 m=re.search(r"x=(-?\d+) y=(-?\d+) (\d+)x(\d+)", s)
 bx,by,bw,bh=[int(g) for g in m.groups()] if m else (0,0,0,0)
