@@ -103,12 +103,12 @@ adb shell logcat -d 2>/dev/null | grep -A30 "FATAL EXCEPTION" | head -45 | tee -
 say "--- Downloads now holds:"
 adb shell ls -l /sdcard/Download 2>&1 | tail -6 | tee -a "$LOG"
 
-say "--- 2b. close the share sheet the collect button opened, if it is still up"
+say "--- 2b. make sure the app still has the screen"
 FOCUS=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus)
 say "focus before: $FOCUS"
 case "$FOCUS" in
   *com.aimbuddy.capture*) say "the app already has the screen; no back press" ;;
-  *) adb shell input keyevent 4; say "pressed back to close the sheet"; sleep 2 ;;
+  *) say "another window has the screen; leaving it alone" ;;
 esac
 sleep 2
 shot 04b-share-closed
