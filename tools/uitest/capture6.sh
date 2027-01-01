@@ -47,7 +47,7 @@ adb shell ls -l /sdcard/Download 2>&1 | tail -5 | tee -a "$LOG"
 focus
 
 say "--- paste the token once, then upload with the button above the field"
-adb shell input tap 541 1305
+adb shell input tap 541 1428
 sleep 2
 if [ -n "$GH_TOKEN" ]; then adb shell input text "$GH_TOKEN"; else say "NO TOKEN IN THE ENVIRONMENT"; fi
 sleep 2
