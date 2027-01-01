@@ -76,9 +76,26 @@ sleep 10
 zones
 shot 02-bar-idle
 
+
+consent() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+  C=$(python3 - <<'PYC'
+import re
+try: x=open('/tmp/ui.xml').read()
+except Exception: print(""); raise SystemExit
+for m in re.finditer(r'text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x):
+    t=m.group(1).lower()
+    if 'start' in t or 'ابدأ' in t:
+        x1,y1,x2,y2=map(int,m.groups()[1:]); print((x1+x2)//2,(y1+y2)//2); break
+PYC
+)
+  if [ -n "$C" ]; then adb shell input tap $C; say "consent pressed at $C"; fi
+}
+
 say "=== تسجيل: starts, lights up, and stops"
 adb logcat -c >/dev/null 2>&1 || true
-tap $REC_X $REC_Y; sleep 5
+tap $REC_X $REC_Y; sleep 4; consent; sleep 3
 shot 03-bar-recording
 [ "$(log_has 'FrameRecorder: Capturing')" -ge 1 ] && ok test_record_starts "recording started: $(adb shell logcat -d -s FrameRecorder:V | grep -m1 Capturing | tr -d '\r')" || bad test_record_starts "no capture line"
 tap $REC_X $REC_Y; sleep 5
@@ -87,7 +104,7 @@ shot 04-bar-stopped
 [ "$(frames_written)" -ge 3 ] && ok test_frames_written "$(frames_written) frames in the first session" || bad test_frames_written "only $(frames_written) frames"
 
 say "=== a second session, so collect has more than one to gather"
-tap $REC_X $REC_Y; sleep 4; tap $REC_X $REC_Y; sleep 4
+tap $REC_X $REC_Y; sleep 4; consent; sleep 3; tap $REC_X $REC_Y; sleep 4
 SESS=$(sessions_on_disk); say "sessions on disk: $SESS"
 [ "$SESS" -ge 2 ] && ok test_two_sessions_kept "$SESS sessions on disk, neither replaced the other" || bad test_two_sessions_kept "only $SESS session(s) on disk"
 
@@ -151,7 +168,7 @@ AFTER2=$(sessions_on_disk); say "sessions after the second tap: $AFTER2"
 [ "$AFTER2" -eq 0 ] && ok test_clear_really_deleted "0 sessions left on disk" || bad test_clear_really_deleted "$AFTER2 session(s) still on disk"
 
 say "=== إغلاق: closes the bar, and a recording does not survive it"
-tap $REC_X $REC_Y; sleep 4
+tap $REC_X $REC_Y; sleep 4; consent; sleep 3
 adb logcat -c >/dev/null 2>&1 || true
 tap $CLO_X $CLO_Y; sleep 4
 shot 07-bar-closed
@@ -174,7 +191,7 @@ if [ "$BW" -gt 0 ]; then
   adb shell input swipe $SX $SY $((SX-120)) $((SY+260)) 600; sleep 2
   adb logcat -c >/dev/null 2>&1 || true
   NEWX=$((REC_X-120)); NEWY=$((REC_Y+260))
-  tap $NEWX $NEWY; sleep 2
+  tap $NEWX $NEWY; sleep 3; consent; sleep 2
   if [ "$(log_has 'tapped the RECORD zone')" -ge 1 ]; then
     ok test_drag_moves_the_bar "after the drag the record control answered at $NEWX,$NEWY"
     tap $NEWX $NEWY; sleep 2
