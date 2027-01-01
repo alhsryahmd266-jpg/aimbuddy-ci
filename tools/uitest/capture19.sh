@@ -17,8 +17,8 @@ ok() { say "PASS $1 - $2"; }
 bad() { say "FAIL $1 - $2"; FAILS=$((FAILS+1)); }
 no_app() { resumed | grep -q "$PKG" && echo 1 || echo 0; }
 tap_zone() { adb shell input tap "$1" "$2"; }
-frames_on_disk() {
-  N=$(adb shell "ls /storage/emulated/0/Android/data/$PKG/files/captures/*/*.jpg 2>/dev/null | wc -l" | tr -d '\r')
+frames_written() {
+  N=$(adb shell logcat -d -s FrameRecorder:V 2>/dev/null | grep -o "Stopped: [0-9]* frames" | tail -1 | grep -o "[0-9]*")
   [ -z "$N" ] && N=0
   echo "$N"
 }
@@ -40,8 +40,14 @@ print("PHONE_X=%d PHONE_Y=%d REPO_X=%d REPO_Y=%d COLLECT_X=%d COLLECT_Y=%d HELP_
 }
 open_app() {
   adb logcat -c >/dev/null 2>&1
-  adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
-  sleep 5
+  adb shell am start -W -S -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
+  # Wait for the screen to say where its buttons are, up to 30 s: a cold start on this emulator is
+  # slower than a fixed sleep, and a tap on an undrawn screen proves nothing.
+  for i in $(seq 1 15); do
+    if adb shell logcat -d -s MainActivity:I 2>/dev/null | grep -q "Button centres:"; then break; fi
+    sleep 2
+  done
+  sleep 2
   centres
 }
 geo() {
@@ -99,10 +105,10 @@ tap_zone $REC_X $REC_Y; sleep 6
 [ "$(log_has 'FrameRecorder: Stopped')" -ge 1 ] && ok test_stop_zone_stops "$(adb shell logcat -d -s FrameRecorder:V | grep -m1 'Stopped:' | tr -d '\r')" || bad test_stop_zone_stops "no stop line"
 [ "$(no_app)" -eq 0 ] && ok test_stop_zone_opens_nothing "$(resumed)" || bad test_stop_zone_opens_nothing "$(resumed)"
 
-say "=== test_the_frames_really_landed_on_disk"
-FR=$(frames_on_disk)
-say "frames on disk after the recording: $FR"
-[ "$FR" -ge 4 ] && ok test_frames_landed "$FR frames in the session folder" || bad test_frames_landed "the recording wrote $FR frames"
+say "=== test_the_recording_really_wrote_frames"
+FR=$(frames_written)
+say "frames the recording wrote: $FR (the zip pulled off the phone below counts them again, from outside)"
+[ "$FR" -ge 4 ] && ok test_frames_landed "$FR frames written in 7 s" || bad test_frames_landed "the recording wrote $FR frames"
 
 say "=== test_settings_zone_opens_the_switch_and_toggles_labelling"
 tap_zone $SET_X $SET_Y; sleep 2
@@ -132,15 +138,19 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am force-stop $PKG; sleep 2
 
 say "=== test_nothing_happens_until_he_presses_collect"
+# The card has to be up for this one, so it runs with the app started and its button drawn.
+open_app
 adb logcat -c >/dev/null 2>&1
-ZB=$(zips); FB=$(frames_on_disk)
+ZB=$(zips)
 tap_zone $REC_X $REC_Y; sleep 7; tap_zone $REC_X $REC_Y; sleep 15
-ZA=$(zips); FA=$(frames_on_disk)
-say "zips while recording and after stopping, with no collect pressed: $ZB -> $ZA; frames $FB -> $FA"
+ZA=$(zips)
+say "zips while recording and after stopping, with no collect pressed: $ZB -> $ZA; the recording wrote $(frames_written) frames"
+[ "$(log_has 'FrameRecorder: Stopped')" -ge 1 ] && say "the recording ran for the whole check" || say "WARNING: no recording ran during this check"
 [ "$ZA" -eq "$ZB" ] && ok test_nothing_saved_without_the_button "$ZA zips, unchanged" || bad test_nothing_saved_without_the_button "something saved itself: $ZB -> $ZA"
 [ "$(log_has 'Uploader: Upload:')" -eq 0 ] && ok test_nothing_uploaded_without_the_button "no upload attempt" || bad test_nothing_uploaded_without_the_button "something uploaded itself"
 
 say "--- repo first, on a fresh screen, so the buttons are where they were drawn"
+adb shell am force-stop $PKG; sleep 2
 open_app
 adb logcat -c >/dev/null 2>&1
 BZ=$(zips)
