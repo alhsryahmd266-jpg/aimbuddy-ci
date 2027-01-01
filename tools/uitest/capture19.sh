@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Capture-1.7: the card, the instructions inside the app, and the two destinations each doing only
 # their own job - repo uploads and leaves nothing in Downloads, phone saves and uploads nothing.
+#
+# Every tap on the app's own screen uses the centres the app logs once it is drawn ("Button centres:"),
+# so a layout change can never make a check press empty space and call a working app broken.
 set -uo pipefail
 OUT="${UITEST_OUT:-/tmp/uitest}"; APK="${UITEST_APK:-$OUT/app.apk}"; PKG="com.aimbuddy.capture17"
 : "${GH_TOKEN:=}"; FAILS=0
@@ -14,34 +17,32 @@ ok() { say "PASS $1 - $2"; }
 bad() { say "FAIL $1 - $2"; FAILS=$((FAILS+1)); }
 no_app() { resumed | grep -q "$PKG" && echo 1 || echo 0; }
 tap_zone() { adb shell input tap "$1" "$2"; }
-dump_ui() {
-  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
-  adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1
-  adb exec-out cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null
-  say "ui dump: $(stat -c%s /tmp/ui.xml 2>/dev/null || echo 0) bytes"
+frames_on_disk() {
+  N=$(adb shell "ls /storage/emulated/0/Android/data/$PKG/files/captures/*/*.jpg 2>/dev/null | wc -l" | tr -d '\r')
+  [ -z "$N" ] && N=0
+  echo "$N"
 }
-tap_text() {
-  for try in 1 2 3 4 5; do
-    dump_ui
-    xy=$(python3 - "$1" <<'PY2'
+# The centres the app itself logged when it drew the screen. Falls back to the numbers measured from
+# the 1.7 screenshot only if that line is missing, and says so.
+centres() {
+  LINE=$(adb shell logcat -d -s MainActivity:I 2>/dev/null | grep "Button centres:" | tail -1 | tr -d '\r')
+  say "button centres: ${LINE:-none}"
+  eval "$(printf '%s' "$LINE" | python3 -c '
 import re,sys
-want=sys.argv[1]
-try: xml=open('/tmp/ui.xml',encoding='utf-8').read()
-except Exception: raise SystemExit
-for m in re.finditer(r'<node[^>]*>', xml):
-    tag=m.group(0)
-    def f(k):
-        r=re.search(k+r'="([^"]*)"',tag); return r.group(1) if r else ''
-    val=f('text') or f('content-desc')
-    b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',tag)
-    if want in val and b:
-        print((int(b.group(1))+int(b.group(3)))//2, (int(b.group(2))+int(b.group(4)))//2); break
-PY2
-)
-    if [ -n "$xy" ]; then say "tapping '$1' at $xy"; adb shell input tap $xy; return 0; fi
-    sleep 2
-  done
-  say "NOT FOUND on screen: $1"; return 1
+s=sys.stdin.read()
+def pt(k,d):
+    m=re.search(k+r"=(\d+),(\d+)", s)
+    return (int(m.group(1)),int(m.group(2))) if m else d
+p=pt("phone",(291,858)); r=pt("repo",(788,858)); c=pt("collect",(540,1727)); h=pt("help",(540,2177))
+print("PHONE_X=%d PHONE_Y=%d REPO_X=%d REPO_Y=%d COLLECT_X=%d COLLECT_Y=%d HELP_X=%d HELP_Y=%d"%(p[0],p[1],r[0],r[1],c[0],c[1],h[0],h[1]))
+')"
+  say "taps: phone $PHONE_X,$PHONE_Y repo $REPO_X,$REPO_Y collect $COLLECT_X,$COLLECT_Y help $HELP_X,$HELP_Y"
+}
+open_app() {
+  adb logcat -c >/dev/null 2>&1
+  adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
+  sleep 5
+  centres
 }
 geo() {
   LINE=$(adb shell logcat -d -s CaptureService:V 2>/dev/null | grep "Adding the button" | tail -1)
@@ -94,9 +95,14 @@ shot 03-card-recording
 [ "$(no_app)" -eq 0 ] && ok test_record_zone_opens_nothing "$(resumed)" || bad test_record_zone_opens_nothing "$(resumed)"
 
 say "=== test_stop_zone_stops_and_opens_nothing"
-tap_zone $REC_X $REC_Y; sleep 4
-[ "$(log_has 'FrameRecorder: Stopped')" -ge 1 ] && ok test_stop_zone_stops "stop line present" || bad test_stop_zone_stops "no stop line"
+tap_zone $REC_X $REC_Y; sleep 6
+[ "$(log_has 'FrameRecorder: Stopped')" -ge 1 ] && ok test_stop_zone_stops "$(adb shell logcat -d -s FrameRecorder:V | grep -m1 'Stopped:' | tr -d '\r')" || bad test_stop_zone_stops "no stop line"
 [ "$(no_app)" -eq 0 ] && ok test_stop_zone_opens_nothing "$(resumed)" || bad test_stop_zone_opens_nothing "$(resumed)"
+
+say "=== test_the_frames_really_landed_on_disk"
+FR=$(frames_on_disk)
+say "frames on disk after the recording: $FR"
+[ "$FR" -ge 4 ] && ok test_frames_landed "$FR frames in the session folder" || bad test_frames_landed "the recording wrote $FR frames"
 
 say "=== test_settings_zone_opens_the_switch_and_toggles_labelling"
 tap_zone $SET_X $SET_Y; sleep 2
@@ -106,20 +112,20 @@ tap_zone $PANEL_X $PANEL_Y; sleep 2
 [ "$(log_has 'labelling is now')" -ge 1 ] && ok test_settings_switch_toggles_labelling "$(adb shell logcat -d -s CaptureService:V | grep -m1 'labelling is now' | tr -d '\r')" || bad test_settings_switch_toggles_labelling "the switch did not toggle"
 [ "$(no_app)" -eq 0 ] && ok test_settings_opens_nothing "$(resumed)" || bad test_settings_opens_nothing "$(resumed)"
 
-say "=== the app screen: title clear of the status bar, destination choice on it"
-adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
-sleep 4
+say "=== the app screen: title clear of the status bar, destination choice on it, and the frame count"
+open_app
 shot 05-app-screen
 say "=== test_the_repo_is_shown_on_the_screen"
 [ "$(log_has 'Repo shown on the screen')" -ge 1 ] && ok test_repo_is_shown "$(adb shell logcat -d -s MainActivity:V | grep -m1 'Repo shown' | tr -d '\r')" || bad test_repo_is_shown "the screen does not name the repo"
 
 say "=== test_instructions_are_in_the_app"
 adb logcat -c >/dev/null 2>&1
-adb shell input swipe 540 1600 540 700 300; sleep 1
-adb shell input swipe 540 1600 540 700 300; sleep 2
-shot 09-app-scrolled-down
-tap_text "التعليمات" || tap_zone 540 1255
-sleep 3
+tap_zone $HELP_X $HELP_Y; sleep 3
+if [ "$(log_has 'Instructions opened')" -lt 1 ] && [ "$HELP_Y" -gt 2100 ]; then
+  say "the help button sits low ($HELP_Y): scrolling once and pressing it again"
+  adb shell input swipe 540 2000 540 1600 400; sleep 1
+  tap_zone $HELP_X $((HELP_Y-400)); sleep 3
+fi
 shot 10-instructions
 [ "$(log_has 'Instructions opened')" -ge 1 ] && ok test_instructions_are_in_the_app "the panel opened from the button on the screen" || bad test_instructions_are_in_the_app "the button did not open the instructions"
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -127,23 +133,22 @@ adb shell am force-stop $PKG; sleep 2
 
 say "=== test_nothing_happens_until_he_presses_collect"
 adb logcat -c >/dev/null 2>&1
-ZB=$(zips)
+ZB=$(zips); FB=$(frames_on_disk)
 tap_zone $REC_X $REC_Y; sleep 7; tap_zone $REC_X $REC_Y; sleep 15
-ZA=$(zips)
-say "zips while recording and after stopping, with no collect pressed: $ZB -> $ZA"
+ZA=$(zips); FA=$(frames_on_disk)
+say "zips while recording and after stopping, with no collect pressed: $ZB -> $ZA; frames $FB -> $FA"
 [ "$ZA" -eq "$ZB" ] && ok test_nothing_saved_without_the_button "$ZA zips, unchanged" || bad test_nothing_saved_without_the_button "something saved itself: $ZB -> $ZA"
 [ "$(log_has 'Uploader: Upload:')" -eq 0 ] && ok test_nothing_uploaded_without_the_button "no upload attempt" || bad test_nothing_uploaded_without_the_button "something uploaded itself"
 
 say "--- repo first, on a fresh screen, so the buttons are where they were drawn"
-adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
-sleep 4
+open_app
 adb logcat -c >/dev/null 2>&1
 BZ=$(zips)
-tap_text "إلى الريبو" || tap_zone 788 940
-sleep 2
+tap_zone $REPO_X $REPO_Y; sleep 2
 shot 06-app-repo-chosen
-tap_text "اجمعها في ملف واحد" || tap_zone 540 1660
-sleep 45
+tap_zone $COLLECT_X $COLLECT_Y; sleep 45
+say "collect: $(adb shell logcat -d -s Collect:V | grep -m1 'Collect pressed' | tr -d '\r')"
+say "upload: $(adb shell logcat -d -s Uploader:V | grep -m1 'Upload' | tr -d '\r')"
 [ "$(log_has 'Upload finished with 201')" -ge 1 ] && ok test_destination_repo_uploads "201 from GitHub" || bad test_destination_repo_uploads "no 201"
 AZ=$(zips)
 say "zips before repo: $BZ, after: $AZ"
@@ -152,19 +157,24 @@ shot 07-app-after-repo
 
 say "--- then the phone, on a fresh screen again"
 adb shell am force-stop $PKG; sleep 2
-adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
-sleep 5
+open_app
 B=$(zips); adb logcat -c >/dev/null 2>&1
-tap_text "إلى الهاتف" || tap_zone 291 940
-sleep 2
+tap_zone $PHONE_X $PHONE_Y; sleep 2
 shot 08-app-phone-chosen
-tap_text "اجمعها في ملف واحد" || tap_zone 540 1660
-sleep 20
+tap_zone $COLLECT_X $COLLECT_Y; sleep 25
 A=$(zips)
 say "zips: $B -> $A"
+say "collect: $(adb shell logcat -d -s Collect:V | grep -m1 'Collect pressed' | tr -d '\r')"
 [ "$A" -gt "$B" ] && ok test_destination_phone_saves "$A zips in Downloads" || bad test_destination_phone_saves "no new zip"
+if [ "$A" -gt "$B" ]; then
+  ZP=$(adb shell "ls -t /sdcard/Download/*.zip | head -1" | tr -d '\r')
+  adb pull "$ZP" "$OUT/phone.zip" >/dev/null 2>&1
+  INZ=$(unzip -l "$OUT/phone.zip" 2>/dev/null | grep -c "\.jpg")
+  say "the zip the phone saved holds $INZ frames and $(unzip -l "$OUT/phone.zip" 2>/dev/null | grep -c '\.txt') label files"
+  [ "$INZ" -ge 4 ] && ok test_phone_zip_holds_frames "$INZ frames in the saved zip" || bad test_phone_zip_holds_frames "the zip holds $INZ frames"
+fi
 [ "$(log_has 'Uploader: Upload:')" -eq 0 ] && ok test_destination_phone_uploads_nothing "no upload attempt" || bad test_destination_phone_uploads_nothing "it uploaded anyway"
 
 say "=== logs"
-adb shell logcat -d -s CaptureService:V FrameRecorder:V OverlayButton:V Uploader:V Collect:V AndroidRuntime:E 2>/dev/null | tail -25 | tee -a "$LOG"
+adb shell logcat -d 2>/dev/null | grep -E "CaptureService|FrameRecorder|Collect|Uploader|MainActivity|AndroidRuntime" | tail -30 | tee -a "$LOG"
 say "SUMMARY: failures=$FAILS"
