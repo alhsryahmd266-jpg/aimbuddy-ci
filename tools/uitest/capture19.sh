@@ -105,6 +105,9 @@ say "=== the app screen: title clear of the status bar, destination choice on it
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 4
 shot 05-app-screen
+say "=== test_the_repo_is_shown_on_the_screen"
+[ "$(log_has 'Repo shown on the screen')" -ge 1 ] && ok test_repo_is_shown "$(adb shell logcat -d -s MainActivity:V | grep -m1 'Repo shown' | tr -d '\r')" || bad test_repo_is_shown "the screen does not name the repo"
+
 say "=== test_instructions_are_in_the_app"
 adb logcat -c >/dev/null 2>&1
 adb shell input swipe 540 1600 540 700 300; sleep 1
