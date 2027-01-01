@@ -104,8 +104,8 @@ PY3
 fi
 
 say "=== إرسال: uploads, and the file is read back from outside the app"
-tap $SEND_X $SEND_Y; sleep 30
-say "upload log: $(adb shell logcat -d -s Uploader:V | grep -i 'Upload' | tail -2 | tr -d '\r')"
+tap $SEND_X $SEND_Y; sleep 60
+say "upload log: $(adb shell logcat -d -s Uploader:V | grep -iE 'Upload|refused|failed' | tail -4 | tr -d '\r')"
 if [ "$(log_has 'Upload finished with 201')" -ge 1 ]; then
   ok test_send_uploads "201 from GitHub"
   ASSET=$(curl -s -H "Authorization: token $GH_TOKEN" "https://api.github.com/repos/$UITEST_REPO/releases" | python3 -c '
