@@ -29,9 +29,10 @@ shot 03-stopped
 say "--- app log"
 adb shell logcat -d -s FrameRecorder:V Labeller:V NativeDetector:V MainActivity:V 2>/dev/null | tail -25 | tee -a "$LOG"
 
-say "--- collect"
+say "--- collect (waits for the frames still being labelled)"
 adb shell input tap 541 1372
-sleep 10
+for i in $(seq 1 30); do Z=$(adb shell "ls /sdcard/Download/*.zip 2>/dev/null | head -1" | tr -d '\r'); [ -n "$Z" ] && break; sleep 5; done
+say "zip appeared after $((i*5)) s"
 shot 04-collected
 adb shell ls -l /sdcard/Download 2>&1 | tail -3 | tee -a "$LOG"
 ZIP=$(adb shell "ls -t /sdcard/Download/*.zip 2>/dev/null | head -1" | tr -d '\r')
