@@ -51,7 +51,8 @@ tap $REC_X $REC_Y; sleep 4
 C=$(consent); say "consent button: ${C:-none}"
 [ -n "$C" ] && { tap $C; say "pressed consent"; }
 sleep 3; shot 02-recording
-sleep 12
+# keep the display changing for the whole 30 s, so the rate is measured on a live screen
+for i in 1 2 3 4 5 6 7 8 9 10; do adb shell input swipe 540 1500 540 700 300; sleep 1; adb shell input swipe 540 700 540 1500 300; sleep 2; done
 tap $REC_X $REC_Y; sleep 4
 say "rate line: $(adb shell logcat -d -s FrameRecorder:I 2>/dev/null | grep 'a second over' | tail -1 | tr -d '\r')"
 say "start line: $(adb shell logcat -d -s FrameRecorder:I 2>/dev/null | grep 'at most' | tail -1 | tr -d '\r')"
