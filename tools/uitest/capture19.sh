@@ -113,7 +113,7 @@ adb logcat -c >/dev/null 2>&1
 adb shell input swipe 540 1600 540 700 300; sleep 1
 adb shell input swipe 540 1600 540 700 300; sleep 2
 shot 09-app-scrolled-down
-tap_zone 540 1529
+tap_zone 540 1255
 sleep 3
 shot 10-instructions
 [ "$(log_has 'Instructions opened')" -ge 1 ] && ok test_instructions_are_in_the_app "the panel opened from the button on the screen" || bad test_instructions_are_in_the_app "the button did not open the instructions"
@@ -134,9 +134,9 @@ adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&
 sleep 4
 adb logcat -c >/dev/null 2>&1
 BZ=$(zips)
-tap_zone 788 979; sleep 2
+tap_zone 788 940; sleep 2
 shot 06-app-repo-chosen
-tap_zone 540 1528
+tap_zone 540 1660
 sleep 45
 [ "$(log_has 'Upload finished with 201')" -ge 1 ] && ok test_destination_repo_uploads "201 from GitHub" || bad test_destination_repo_uploads "no 201"
 AZ=$(zips)
@@ -149,9 +149,9 @@ adb shell am force-stop $PKG; sleep 2
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 5
 B=$(zips); adb logcat -c >/dev/null 2>&1
-tap_zone 291 979; sleep 2
+tap_zone 291 940; sleep 2
 shot 08-app-phone-chosen
-tap_zone 540 1528
+tap_zone 540 1660
 sleep 20
 A=$(zips)
 say "zips: $B -> $A"
