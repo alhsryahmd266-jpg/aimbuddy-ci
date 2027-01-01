@@ -44,9 +44,11 @@ PY
 sleep 4; sleep 8
 tap $REC_X $REC_Y; sleep 12
 say "--- pulling the app's own 640 input and the frame it came from ---"
-adb shell run-as "$PKG" cat files/models/r-neg/dbg-input.ppm > /tmp/app-input.ppm 2>/dev/null; say "app input ppm: $(stat -c%s /tmp/app-input.ppm 2>/dev/null || echo 0) bytes"
+adb shell run-as "$PKG" cat files/models/r-neg/dbg-input.ppm > "$OUT/app-input.ppm" 2>/dev/null; say "app input ppm: $(stat -c%s "$OUT/app-input.ppm" 2>/dev/null || echo 0) bytes"
+adb shell run-as "$PKG" ls -l files/models/r-neg 2>&1 | tail -5 | tee -a "$LOG"
 SESS=$(adb shell run-as "$PKG" ls files/captures 2>/dev/null | tr -d '\r' | sort | tail -1); say "session: ${SESS:-none}"
-if [ -n "$SESS" ]; then adb shell run-as "$PKG" cat "files/captures/$SESS/frame-000001.jpg" > /tmp/app-frame.jpg 2>/dev/null; say "frame jpg: $(stat -c%s /tmp/app-frame.jpg 2>/dev/null || echo 0) bytes"; fi
+if [ -n "$SESS" ]; then adb shell run-as "$PKG" cat "files/captures/$SESS/frame-000001.jpg" > "$OUT/app-frame.jpg" 2>/dev/null; say "frame jpg: $(stat -c%s "$OUT/app-frame.jpg" 2>/dev/null || echo 0) bytes"; fi
+adb shell run-as "$PKG" ls files/captures 2>&1 | tail -3 | tee -a "$LOG"
 say "--- labeler / detector log ---"
 adb logcat -d 2>/dev/null | grep -iE "labeler|nativedetector" | tail -20 | tee -a "$LOG"
 say "--- end ---"
