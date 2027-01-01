@@ -14,9 +14,14 @@ ok() { say "PASS $1 - $2"; }
 bad() { say "FAIL $1 - $2"; FAILS=$((FAILS+1)); }
 no_app() { resumed | grep -q "$PKG" && echo 1 || echo 0; }
 tap_zone() { adb shell input tap "$1" "$2"; }
-dump_ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null; }
+dump_ui() {
+  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1
+  adb shell uiautomator dump --compressed /sdcard/ui.xml >/dev/null 2>&1
+  adb exec-out cat /sdcard/ui.xml > /tmp/ui.xml 2>/dev/null
+  say "ui dump: $(stat -c%s /tmp/ui.xml 2>/dev/null || echo 0) bytes"
+}
 tap_text() {
-  for try in 1 2 3; do
+  for try in 1 2 3 4 5; do
     dump_ui
     xy=$(python3 - "$1" <<'PY2'
 import re,sys
@@ -113,7 +118,7 @@ adb logcat -c >/dev/null 2>&1
 adb shell input swipe 540 1600 540 700 300; sleep 1
 adb shell input swipe 540 1600 540 700 300; sleep 2
 shot 09-app-scrolled-down
-tap_zone 540 1255
+tap_text "التعليمات" || tap_zone 540 1255
 sleep 3
 shot 10-instructions
 [ "$(log_has 'Instructions opened')" -ge 1 ] && ok test_instructions_are_in_the_app "the panel opened from the button on the screen" || bad test_instructions_are_in_the_app "the button did not open the instructions"
@@ -134,9 +139,10 @@ adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&
 sleep 4
 adb logcat -c >/dev/null 2>&1
 BZ=$(zips)
-tap_zone 788 940; sleep 2
+tap_text "إلى الريبو" || tap_zone 788 940
+sleep 2
 shot 06-app-repo-chosen
-tap_zone 540 1660
+tap_text "اجمعها في ملف واحد" || tap_zone 540 1660
 sleep 45
 [ "$(log_has 'Upload finished with 201')" -ge 1 ] && ok test_destination_repo_uploads "201 from GitHub" || bad test_destination_repo_uploads "no 201"
 AZ=$(zips)
@@ -149,9 +155,10 @@ adb shell am force-stop $PKG; sleep 2
 adb shell am start -W -n "$PKG/com.aimbuddy.capture.MainActivity" >/dev/null 2>&1
 sleep 5
 B=$(zips); adb logcat -c >/dev/null 2>&1
-tap_zone 291 940; sleep 2
+tap_text "إلى الهاتف" || tap_zone 291 940
+sleep 2
 shot 08-app-phone-chosen
-tap_zone 540 1660
+tap_text "اجمعها في ملف واحد" || tap_zone 540 1660
 sleep 20
 A=$(zips)
 say "zips: $B -> $A"
