@@ -74,8 +74,11 @@ jobs:
           "$CXX" -O3 -std=c++17 -fno-exceptions -fno-rtti -pthread \
             -I/tmp/ncnn/src -I/tmp/ncnn/build-android/src \
             tools/ncnnbench/bench.cpp /tmp/ncnn/build-android/src/libncnn.a \
+            -llog -landroid \
             -o /tmp/ncnnbench/bench
-          cp "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so" /tmp/ncnnbench/libc++_shared.so
+          LIBCXX=$(find "$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android" -maxdepth 1 -name libc++_shared.so | head -1)
+          echo "libc++_shared.so: $LIBCXX"
+          cp "$LIBCXX" /tmp/ncnnbench/libc++_shared.so
           ls -l /tmp/ncnnbench/
           file /tmp/ncnnbench/bench || true
 
