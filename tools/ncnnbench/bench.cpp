@@ -1,8 +1,10 @@
 // CPU-only ncnn benchmark for one model at one input size.
 // Times a single forward pass per iteration: no NMS, no post-processing, no image decode.
+// Prints min / median / p90 / mean so a noisy emulator host does not hide the real cost.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -27,7 +29,7 @@ int main(int argc, char** argv)
     int w = atoi(argv[3]);
     int h = atoi(argv[4]);
     int threads = atoi(argv[5]);
-    int loops = argc > 6 ? atoi(argv[6]) : 20;
+    int loops = argc > 6 ? atoi(argv[6]) : 40;
     const char* label = argc > 7 ? argv[7] : "model";
 
     ncnn::Net net;
@@ -50,8 +52,8 @@ int main(int argc, char** argv)
         for (int i = 0; i < w * h; i++) c[i] = (float)((i * 7 + q * 31) % 255) / 255.f;
     }
 
-    // warmup
-    for (int i = 0; i < 3; i++)
+    // warmup: also settles the model's memory pool before timing
+    for (int i = 0; i < 5; i++)
     {
         ncnn::Extractor ex = net.create_extractor();
         ex.input(in_name, in);
@@ -59,7 +61,8 @@ int main(int argc, char** argv)
         ex.extract(out_name, out);
     }
 
-    double sum = 0, best = 1e9, worst = 0;
+    std::vector<double> t;
+    t.reserve(loops);
     for (int i = 0; i < loops; i++)
     {
         auto t0 = std::chrono::steady_clock::now();
@@ -68,13 +71,19 @@ int main(int argc, char** argv)
         ncnn::Mat out;
         ex.extract(out_name, out);
         auto t1 = std::chrono::steady_clock::now();
-        double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
-        sum += ms;
-        if (ms < best) best = ms;
-        if (ms > worst) worst = ms;
+        t.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
     }
 
-    printf("RESULT %s in=%dx%d threads=%d loops=%d avg_ms=%.2f min_ms=%.2f max_ms=%.2f fps=%.1f in_blob=%s out_blob=%s\n",
-           label, w, h, threads, loops, sum / loops, best, worst, 1000.0 * loops / sum, in_name, out_name);
+    std::vector<double> s = t;
+    std::sort(s.begin(), s.end());
+    double sum = 0;
+    for (size_t i = 0; i < s.size(); i++) sum += s[i];
+    double mn = s.front();
+    double med = s[s.size() / 2];
+    double p90 = s[(size_t)(s.size() * 0.9)];
+    double mean = sum / s.size();
+
+    printf("RESULT %s in=%dx%d threads=%d loops=%d min_ms=%.2f median_ms=%.2f p90_ms=%.2f mean_ms=%.2f fps_at_median=%.1f in_blob=%s out_blob=%s\n",
+           label, w, h, threads, loops, mn, med, p90, mean, 1000.0 / med, in_name, out_name);
     return 0;
 }
