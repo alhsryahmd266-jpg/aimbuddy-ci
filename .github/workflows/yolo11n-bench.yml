@@ -35,7 +35,7 @@ jobs:
           mkdir -p /tmp/ncnnbench/models
           cd /tmp/ncnnbench/models
           gh release download "$YOLO11_TAG" --repo "$MODELS_REPO" --pattern 'yolo11n-*' --dir .
-          gh release download yolov8-ncnn --repo "$MODELS_REPO" --pattern 'yolov8n.*' --dir .
+          gh release download yolov8n-ncnn-coco --repo "$MODELS_REPO" --pattern 'yolov8n-640.*' --dir .
           ls -l
 
       - name: Build ncnn for android x86_64
