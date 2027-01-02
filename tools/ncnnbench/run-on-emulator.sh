@@ -35,4 +35,4 @@ sleep 15
 echo "== results =="
 for th in 1 2 4 6; do run yolo11n-640.param yolo11n-640.bin 640 "$th" yolo11n-640; done
 for th in 1 2 4 6; do run yolo11n-320.param yolo11n-320.bin 320 "$th" yolo11n-320; done
-for th in 1 2 4 6; do run yolov8n.param yolov8n.bin 640 "$th" yolov8n-640; done
+for th in 1 2 4 6; do run yolov8n-640.param yolov8n-640.bin 640 "$th" yolov8n-640; done
